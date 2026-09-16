@@ -8,7 +8,7 @@
 
 # UI Grid — Remastered
 
-**The modern multi-platform data grid. Every feature free and open source. Built for Angular, Web-Components, React, native Rust/egui, and native C/LVGL.**
+**The modern multi-platform data grid. Every feature free and open source. Built for Angular, Web Components, React, SolidJS, native Rust/egui, and native C/LVGL.**
 
 A from-scratch rewrite of the original [AngularJS ui-grid](https://github.com/angular-ui/ui-grid) — by the original author. Same `gridOptions` / `columnDefs` / `onRegisterApi` api surface, modern Angular signals internals, and zero legacy baggage.
 
@@ -24,7 +24,7 @@ It proves that the datagrid cabal wants you to think it's hard to write a data g
 
 - **Original authorship** — built by the same engineer who created AngularJS ui-grid, with a decade of hindsight on what worked and what didn't
 - **Familiar API** — if you used the original ui-grid, you already know this one: `gridOptions`, `columnDefs`, `onRegisterApi`, `gridApi.core.*`
-- **Modern internals** — shared vanilla web component core with Shadow DOM encapsulation; Angular and React wrappers are thin bridges that project framework templates into the vanilla element via slot-based portals
+- **Modern internals** — shared vanilla web component core with Shadow DOM encapsulation; Angular, React, and SolidJS wrappers are thin bridges that project framework templates into the vanilla element via slot-based portals
 - **No legacy** — no `$scope`, no Bower, no Grunt, no jQuery, no module system from 2013
 
 ---
@@ -62,6 +62,7 @@ Everything below ships free and MIT-licensed. No enterprise tier, no license key
 | **SSR Support**           | **Free** |         —         |    ~$999/dev/yr    |         —         |      —       |        —        |
 | i18n (6 locales built-in) | **Free** |       Free        |         —          |       Free        |     Paid     |   Community\*   |
 | React                     | **Yes**  |      Wrapper      |      Wrapper       |        No         |   Wrapper    |     Wrapper     |
+| SolidJS                   | **Yes**  |      Wrapper      |      Wrapper       |        No         |   Wrapper    |     Wrapper     |
 | Rust/egui Native          | **Yes**  |        No         |         No         |        No         |      No      |       No        |
 | C/LVGL Native             | **Yes**  |        No         |         No         |        No         |      No      |       No        |
 | Angular                   | **Yes**  |      Wrapper      |      Wrapper       |        No         |   Wrapper    |     Wrapper     |
@@ -138,9 +139,76 @@ function MyGrid() {
 }
 ```
 
+### SolidJS
+
+The SolidJS adapter mounts the same vanilla Web Component while preserving
+SolidJS ownership, reactive props, local renderer state, and lifecycle cleanup.
+It supports browser rendering, SSR and hydration, custom JSX cells and headers,
+expandable detail rows, and JSX cell editors.
+
+```bash
+npm install @ornery/ui-grid-solid @ornery/ui-grid-core @ornery/ui-grid-vanilla solid-js @solidjs/web
+```
+
+Configure the SolidJS JSX runtime with `jsxImportSource: "@solidjs/web"`, then
+pass reactive options to `UiGrid`:
+
+```tsx
+/** @jsxImportSource @solidjs/web */
+import { createSignal } from 'solid-js';
+import { UiGrid, type GridOptions, type UiGridCellRenderers } from '@ornery/ui-grid-solid';
+
+const cellRenderers: UiGridCellRenderers = {
+  name: (context) => <strong>{String(context.value)}</strong>,
+};
+
+export function PeopleGrid() {
+  const [rows, setRows] = createSignal([
+    { id: 1, name: 'Alice', role: 'Engineer' },
+    { id: 2, name: 'Bob', role: 'Designer' },
+  ]);
+
+  const options = (): GridOptions => ({
+    id: 'people-grid',
+    data: rows(),
+    columnDefs: [{ name: 'name' }, { name: 'role' }],
+    rowIdentity: (row) => String(row['id']),
+    enableSorting: true,
+    enableFiltering: true,
+    enableVirtualization: true,
+  });
+
+  return (
+    <section style={{ height: '420px' }}>
+      <button
+        onClick={() =>
+          setRows((current) => [
+            ...current,
+            { id: current.length + 1, name: 'New user', role: 'Engineer' },
+          ])
+        }
+      >
+        Add row
+      </button>
+      <UiGrid options={options()} cellRenderers={cellRenderers} />
+    </section>
+  );
+}
+```
+
+`options` uses the shared `GridOptions` contract. The adapter updates the same
+grid element when signals change, so interactive sorting, filters, column order,
+and other controller state remain intact. `onRegisterApi` exposes the shared
+`UiGridApi`; all projected SolidJS roots and subscriptions are disposed when the
+component unmounts.
+
+See the [SolidJS adapter guide](projects/ui-grid-solid/README.md), the
+[implementation notes](<SolidJS Adapter Implementation.md>), and the
+[SolidStart example](projects/ui-grid-solid/examples/solid-start/README.md).
+
 ### Web Components (Vanilla)
 
-The grid's rendering engine is a framework-free custom element (`<ui-grid-element>`) built on `@ornery/ui-grid-core` with pure DOM rendering and Shadow DOM encapsulation. Both the Angular and React wrappers are thin bridges around this same element — they mount `<ui-grid-element>`, pass options, and project framework-specific templates into it via a slot-based portal system.
+The grid's rendering engine is a framework-free custom element (`<ui-grid-element>`) built on `@ornery/ui-grid-core` with pure DOM rendering and Shadow DOM encapsulation. The Angular, React, and SolidJS wrappers are thin bridges around this same element — they mount `<ui-grid-element>`, pass options, and project framework-specific templates into it via a slot-based portal system.
 
 ```bash
 npm install @ornery/ui-grid-vanilla @ornery/ui-grid-core
@@ -282,9 +350,9 @@ The LVGL demo currently exercises the native C grid shell with sorting, grouping
 - **Save/Restore State** — serialize and restore sort, filters, grouping, collapsed groups, pinning, column order, column widths, pagination, selection, focused cell, tree/expandable expansion, and scroll position (per-field opt-in flags)
 - **Native Rust and C Grids** — shared Rust core with native Rust/egui and native C/LVGL adapters driven by the same projection and command contract
 - **Auto Resize** — ResizeObserver-driven viewport height recalculation
-- **Custom Cell Templates** — Angular `ng-template`, React `cellRenderers` map (per-column render functions), vanilla `<template>` slots with slot-based portal projection
+- **Custom Cell Templates** — Angular `ng-template`, React and SolidJS `cellRenderers` maps, and vanilla `<template>` slots with slot-based portal projection
 - **Shadow DOM** — encapsulated styles with CSS custom property and `::part()` hooks
-- **Web Component** — ships as `<ui-grid-element>`, a framework-free vanilla custom element (`@ornery/ui-grid-vanilla`); Angular and React wrappers mount this same element and project templates into it
+- **Web Component** — ships as `<ui-grid-element>`, a framework-free vanilla custom element (`@ornery/ui-grid-vanilla`); Angular, React, and SolidJS wrappers mount this same element and project templates into it
 - **Feature-Flag Builds** — compile-time tree-shaking of unused features
 - **i18n** — 6 locales built-in (English, Spanish, French, German, Japanese, Simplified Chinese), runtime `gridApi.i18n` for language switching, fallback chain (`options.labels` → current locale → en-US), register additional locales via `gridApi.i18n.add()`
 - **SSR Support** — server-side rendering with platform-safe guards
@@ -342,22 +410,24 @@ See [docs/custom-builds.md](./docs/custom-builds.md) for the full feature flag t
 
 ## Documentation
 
-| Guide                                        | Description                                            |
-| -------------------------------------------- | ------------------------------------------------------ |
-| [Getting Started](./docs/getting-started.md) | Install, minimal setup, run the demo                   |
-| [Features](./docs/features.md)               | Overview of all features with code examples            |
-| [Theming](./docs/theming.md)                 | CSS custom properties, `::part()` hooks, sample themes |
-| [API Reference](./docs/api-reference.md)     | GridOptions, GridColumnDef, UiGridApi                  |
-| [Cell Editing](./docs/cell-editing.md)       | Keyboard navigation, conditional editing, API          |
-| [Tree View](./docs/tree-view.md)             | Hierarchical data, options, API                        |
-| [Expandable Rows](./docs/expandable-rows.md) | Master/detail, template context, API                   |
-| [Custom Builds](./docs/custom-builds.md)     | Feature flags, build presets, locale baking            |
-| [Web Component](./docs/web-component.md)     | Vanilla `<ui-grid-element>` custom element usage       |
-| [Internationalization](./docs/i18n.md)       | Runtime overrides, build-time locales                  |
-| [Accessibility](./docs/accessibility.md)     | ARIA roles, keyboard navigation, screen reader support |
-| [Rust / WASM](./docs/rust.md)                | Rust pipeline in Angular, React, and vanilla hosts     |
-| [Rust / egui](./docs/rust-egui.md)           | Native egui adapter with pinning, export, save/restore |
-| `README native C / LVGL section`             | Native C/LVGL build and demo run instructions          |
+| Guide                                                         | Description                                            |
+| ------------------------------------------------------------- | ------------------------------------------------------ |
+| [Getting Started](./docs/getting-started.md)                  | Install, minimal setup, run the demo                   |
+| [Features](./docs/features.md)                                | Overview of all features with code examples            |
+| [Theming](./docs/theming.md)                                  | CSS custom properties, `::part()` hooks, sample themes |
+| [API Reference](./docs/api-reference.md)                      | GridOptions, GridColumnDef, UiGridApi                  |
+| [Cell Editing](./docs/cell-editing.md)                        | Keyboard navigation, conditional editing, API          |
+| [Tree View](./docs/tree-view.md)                              | Hierarchical data, options, API                        |
+| [Expandable Rows](./docs/expandable-rows.md)                  | Master/detail, template context, API                   |
+| [Custom Builds](./docs/custom-builds.md)                      | Feature flags, build presets, locale baking            |
+| [Web Component](./docs/web-component.md)                      | Vanilla `<ui-grid-element>` custom element usage       |
+| [Internationalization](./docs/i18n.md)                        | Runtime overrides, build-time locales                  |
+| [Accessibility](./docs/accessibility.md)                      | ARIA roles, keyboard navigation, screen reader support |
+| [Rust / WASM](./docs/rust.md)                                 | Rust pipeline in Angular, React, and vanilla hosts     |
+| [Rust / egui](./docs/rust-egui.md)                            | Native egui adapter with pinning, export, save/restore |
+| [SolidJS Adapter](projects/ui-grid-solid/README.md)           | Setup, lifecycle, JSX renderers, SSR, and examples     |
+| [SolidJS Implementation](<SolidJS Adapter Implementation.md>) | Architecture, implementation decisions, and validation |
+| `README native C / LVGL section`                              | Native C/LVGL build and demo run instructions          |
 
 Interactive versions of all documentation are also available in the [live demo](https://orneryd.github.io/uiGrid/).
 
@@ -370,6 +440,9 @@ npm start          # Dev server at localhost:4200
 npm test           # Run tests (Vitest)
 npm run build      # Production build
 npm run build:library   # Build the library (ng-packagr)
+npm run build:solid     # Build core, vanilla, and the SolidJS adapter
+npm run test:solid      # Test SolidJS, SSR, hydration, and package consumption
+npm run start:solid     # Run the SolidJS demo with 100,000 rows
 npm run build:rust:web  # Build the browser-native Rust/WASM artifact
 npm run start:vanilla   # Run the Rust-backed browser demo at 127.0.0.1:4174
 ```
@@ -400,15 +473,16 @@ cmake --build target/ui-grid-lvgl -j4
 
 ## Compatibility
 
-| Dependency | Version |
-| ---------- | ------- |
-| Angular    | 21.2    |
-| TypeScript | 5.9     |
-| RxJS       | 7.8     |
-| Node       | 22.20   |
-| npm        | 11.11   |
-| Rust       | 1.95+   |
-| egui       | 0.34    |
+| Dependency | Version         |
+| ---------- | --------------- |
+| Angular    | 21.2            |
+| SolidJS    | >=2.0.0-rc.4 <3 |
+| TypeScript | 5.9             |
+| RxJS       | 7.8             |
+| Node       | 22.20           |
+| npm        | 11.11           |
+| Rust       | 1.95+           |
+| egui       | 0.34            |
 
 ---
 
