@@ -41,3 +41,7 @@ try {
 For bulk loading, declare columns first and optionally call `grid.set('reserve', '', '', count)`. Push a unique string key and then one primitive per column in original definition order with `grid.push(value)`. A complete row becomes visible atomically. Cancel a partial row with `grid.set('cancelRow', '', '', null)`. Use keyed writes to update existing rows.
 
 The component methods in `src/components.rs` use the same four scalar arguments as `set`. They share the grid receiver and validate their own actions. The companion repository is [orneryd/ui-grid](https://github.com/orneryd/ui-grid). Its `openspec/changes/wasm-dom/design.md` lists operations, projection rules and rollout gates. Run its `npm run build:vanilla` followed by `npm run test:wasm-dom -- /absolute/path/to/dist/ui-grid-dom` with Chrome installed to exercise both sides.
+
+## Interaction tests
+
+Run `npm run test:browser -- /absolute/path/to/dist/ui-grid-dom` from the companion JavaScript repository after building both projects. The suite exercises Chrome, Firefox and WebKit. It sends browser coordinates and measured widths to the header API, checks cancellation and keyboard resizing, and navigates to the final cell in one million rows. The physical scroll range is capped at 16 million CSS pixels so that Firefox can represent the spacer. Only the spacers are compressed.

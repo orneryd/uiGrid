@@ -23,7 +23,7 @@ fn escape(s: &str) -> String {
     }
     out
 }
-fn width(c: &ui_grid_core::models::GridColumnDef) -> usize {
+pub(super) fn width(c: &ui_grid_core::models::GridColumnDef) -> usize {
     c.width
         .as_deref()
         .and_then(|s| s.parse().ok())
@@ -89,6 +89,9 @@ impl DomGrid {
             }
             let label = escape(&header_label(c));
             let mut tools = String::new();
+            if self.resizable(&c.name) {
+                write!(tools,r#"<span class="resizer" part="resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="{label}" aria-valuemin="88" aria-valuemax="10000" aria-valuenow="{}"></span>"#,width(c)).unwrap();
+            }
             if self.parents.is_empty() {
                 let grouped = self.ctx.group_by_columns.contains(&c.name);
                 write!(tools,r#"<button type="button" data-action="group" aria-pressed="{grouped}" aria-label="{} {label}">&#8801;</button>"#,escape(&grid_grouping_button_label(grouped,labels))).unwrap();
@@ -130,6 +133,7 @@ impl DomGrid {
     pub(super) fn draw(&mut self) -> String {
         self.refresh();
         let count = self.items.len();
+        let target = self.reveal_focus();
         let (start, end, before, after) = self.visible_window();
         if !self.paint && self.window == Some((start, end, before, after)) {
             return String::new();
@@ -314,6 +318,7 @@ impl DomGrid {
         };
         format!(
             include_str!("../templates/frame.fmt"),
+            target = target.map(|t| t.to_string()).unwrap_or_default(),
             rules = rules,
             spacers = format_args!(".before{{height:{before}px}}.after{{height:{after}px}}"),
             title = escape(self.ctx.options.title.as_deref().unwrap_or("UI Grid")),

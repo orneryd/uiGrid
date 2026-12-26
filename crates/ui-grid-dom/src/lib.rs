@@ -48,6 +48,9 @@ pub struct DomGrid {
     layout_dirty: bool,
     selected: HashSet<usize>,
     focus: Option<(usize, String)>,
+    reveal: Option<usize>,
+    resize: Option<(String, f64, Option<String>)>,
+    fixed: HashSet<String>,
     projected: HashSet<String>,
     templates: HashSet<String>,
     transient: HashMap<String, bool>,
@@ -92,6 +95,9 @@ impl DomGrid {
             parents: HashMap::new(),
             selected: HashSet::new(),
             focus: None,
+            reveal: None,
+            resize: None,
+            fixed: HashSet::new(),
             branch_nodes: HashSet::new(),
             details: false,
             measured: HashMap::new(),
@@ -414,6 +420,7 @@ impl DomGrid {
                 self.keys.clear();
                 self.selected.clear();
                 self.focus = None;
+                self.reveal = None;
                 self.parents.clear();
                 self.page_positions.clear();
                 self.measured.clear();
@@ -581,6 +588,27 @@ impl DomGrid {
                     self.projected.insert(field.into());
                 } else {
                     self.projected.remove(field);
+                }
+                rebuild = false;
+            }
+            "resizing" => {
+                self.ctx.options.enable_column_resizing = flag(&v)?;
+                rebuild = false;
+            }
+            "resizable" => {
+                self.column(field)?;
+                if flag(&v)? {
+                    self.fixed.remove(field);
+                } else {
+                    self.fixed.insert(field.into());
+                }
+                rebuild = false;
+            }
+            "resizeStart" | "resizeTo" | "resizeStop" | "resizeCancel" | "resizeKey" | "fit"
+            | "fitMore" => {
+                self.resize_column(op, field, &v)?;
+                if op == "resizeStart" {
+                    return Ok(());
                 }
                 rebuild = false;
             }

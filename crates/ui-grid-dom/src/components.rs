@@ -19,7 +19,22 @@ macro_rules! component {
 
 component!(
     header,
-    "sort" | "group" | "move" | "pin" | "width" | "column" | "type"
+    "sort"
+        | "group"
+        | "move"
+        | "pin"
+        | "width"
+        | "resizing"
+        | "resizable"
+        | "resizeStart"
+        | "resizeTo"
+        | "resizeStop"
+        | "resizeCancel"
+        | "resizeKey"
+        | "fit"
+        | "fitMore"
+        | "column"
+        | "type"
 );
 component!(filter, "filter");
 component!(cell, "cell" | "select" | "navigate");
@@ -31,3 +46,68 @@ component!(
     "page" | "pageSize" | "previous" | "next" | "externalTotal"
 );
 component!(template, "slot" | "template");
+
+impl DomGrid {
+    pub(super) fn resizable(&self, field: &str) -> bool {
+        self.ctx.options.enable_column_resizing && !self.fixed.contains(field)
+    }
+
+    pub(super) fn resize_column(
+        &mut self,
+        op: &str,
+        field: &str,
+        v: &serde_json::Value,
+    ) -> Result<(), &'static str> {
+        let i = self.column(field)?;
+        let width = super::render::width(&self.ctx.columns[i]) as f64;
+        let coordinate = || {
+            v.as_f64()
+                .filter(|n| n.is_finite())
+                .ok_or("expected pointer coordinate")
+        };
+        if op == "resizeCancel" {
+            if let Some((name, _, original)) = self.resize.take() {
+                let index = self.column(&name)?;
+                self.ctx.columns[index].width = original;
+            }
+            return Ok(());
+        }
+        if !self.resizable(field) {
+            return Err("column resizing disabled");
+        }
+        let next = match op {
+            "resizeStart" => {
+                self.resize = Some((
+                    field.to_owned(),
+                    coordinate()? - width,
+                    self.ctx.columns[i].width.clone(),
+                ));
+                return Ok(());
+            }
+            "resizeTo" | "resizeStop" => {
+                let (_, origin, _) = self
+                    .resize
+                    .as_ref()
+                    .filter(|(name, _, _)| name == field)
+                    .ok_or("no active resize")?;
+                let result = coordinate()? - origin;
+                if op == "resizeStop" {
+                    self.resize = None;
+                }
+                result
+            }
+            "resizeKey" => match super::text(v)? {
+                "ArrowLeft" => width - 8.,
+                "ArrowRight" => width + 8.,
+                "Home" => 88.,
+                "End" => 10000.,
+                _ => return Err("unexpected resize key"),
+            },
+            "fit" => coordinate()? + 32.,
+            "fitMore" => width.max(coordinate()? + 32.),
+            _ => return Err("unexpected resize action"),
+        };
+        self.ctx.columns[i].width = Some((next.round().clamp(88., 10000.) as usize).to_string());
+        Ok(())
+    }
+}

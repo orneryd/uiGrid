@@ -11,11 +11,11 @@ use ui_grid_core::{
     pipeline::build_grid_pipeline_from_rows,
 };
 
-// Keep physical scroll geometry below Chrome's layout limit. Only compress
+// Keep physical scroll geometry below the layout limits of all supported engines. Only compress
 // the spacers, leaving all mounted rows at their requested pixel heights.
-const MAX_SCROLL_HEIGHT: usize = 32_000_000;
+const MAX_SCROLL_HEIGHT: usize = 16_000_000;
 
-fn scroll_range(total: usize, height: usize, scroll: usize) -> (usize, usize, usize) {
+pub(super) fn scroll_range(total: usize, height: usize, scroll: usize) -> (usize, usize, usize) {
     let extent = total.min(MAX_SCROLL_HEIGHT);
     let max = extent.saturating_sub(height);
     let physical = scroll.min(max);
@@ -248,35 +248,92 @@ impl DomGrid {
         let i = self.lookup(key)?;
         let col = self.column(field)?;
         self.refresh();
-        let Some(position) = self
-            .items
-            .iter()
-            .position(|item| matches!(item,Item::Row(row) if *row==i))
-        else {
+        let matches_row = |item: &Item| matches!(item,Item::Row(r) if *r==i);
+        let position = self
+            .window
+            .and_then(|(start, end, _, _)| {
+                self.items
+                    .get(start..end)?
+                    .iter()
+                    .position(matches_row)
+                    .map(|p| start + p)
+            })
+            .or_else(|| self.items.iter().position(matches_row));
+        let Some(position) = position else {
             return Ok(());
         };
         let last = self.ctx.columns.len() - 1;
-        let (step, dest) = match arrow {
-            "ArrowLeft" if col > 0 => (0, col - 1),
-            "ArrowRight" if col < last => (0, col + 1),
-            "ArrowLeft" => (-1, last),
-            "ArrowRight" => (1, 0),
-            "ArrowUp" => (-1, col),
-            "ArrowDown" => (1, col),
+        let page = (self.height / self.ctx.row_size).max(1);
+        let (cursor, step, dest) = match arrow {
+            "Home" => (position, 0, 0),
+            "End" => (position, 0, last),
+            "Ctrl+Home" => (0, 1, col),
+            "Ctrl+End" => (self.items.len() - 1, -1, col),
+            "PageDown" => (
+                position.saturating_add(page).min(self.items.len() - 1),
+                -1,
+                col,
+            ),
+            "PageUp" => (position.saturating_sub(page), 1, col),
+            "ArrowLeft" | "Shift+Tab" if col > 0 => (position, 0, col - 1),
+            "ArrowRight" | "Tab" if col < last => (position, 0, col + 1),
+            "ArrowLeft" | "Shift+Tab" => (position.saturating_sub(1), -1, last),
+            "ArrowRight" | "Tab" => (position + 1, 1, 0),
+            "ArrowUp" => (position.saturating_sub(1), -1, col),
+            "ArrowDown" => (position + 1, 1, col),
             _ => return Err("unexpected navigation key"),
         };
-        let mut cursor = position;
-        while let Some(next) = cursor.checked_add_signed(step) {
-            cursor = next;
-            match self.items.get(next) {
-                Some(Item::Row(r)) => {
-                    self.focus = Some((*r, self.ctx.columns[dest].name.clone()));
-                    break;
-                }
-                None => break,
-                _ => continue,
+        if cursor == position && matches!(arrow, "ArrowLeft" | "Shift+Tab") && col == 0 {
+            return Ok(());
+        }
+        let mut cursor = cursor;
+        while let Some(item) = self.items.get(cursor) {
+            if let Item::Row(r) = item {
+                self.focus = Some((*r, self.ctx.columns[dest].name.clone()));
+                self.reveal = Some(cursor);
+                break;
             }
+            let Some(next) = cursor.checked_add_signed(step) else {
+                break;
+            };
+            cursor = next;
         }
         Ok(())
+    }
+
+    // Focus may have moved beyond the mounted range. Resolve the physical
+    // scroll target in Rust, including detail offsets and compressed ranges.
+    pub(super) fn reveal_focus(&mut self) -> Option<usize> {
+        let position = self.reveal.take()?;
+        if !self.ctx.options.enable_virtualization
+            || !matches!(self.items.get(position), Some(Item::Row(i)) if *i == self.focus.as_ref()?.0)
+        {
+            return None;
+        }
+        let size = self.ctx.row_size;
+        let (total, y) = if self.ctx.expanded_rows.is_empty() {
+            (
+                self.items.len().saturating_mul(size),
+                position.saturating_mul(size),
+            )
+        } else {
+            self.visible_window();
+            (self.offsets[self.items.len()], self.offsets[position])
+        };
+        let (top, _, extent) = scroll_range(total, self.height, self.scroll);
+        let target = if y < top {
+            y
+        } else if y + size > top + self.height {
+            (y + size).saturating_sub(self.height)
+        } else {
+            return None;
+        };
+        let range = total.saturating_sub(self.height);
+        if range == 0 {
+            return None;
+        }
+        self.scroll =
+            ((target as u64 * (extent - self.height) as u64).div_ceil(range as u64)) as usize;
+        Some(self.scroll)
     }
 }

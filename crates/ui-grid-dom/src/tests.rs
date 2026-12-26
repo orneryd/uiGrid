@@ -53,7 +53,7 @@ fn memoized_rows_match_cold_frames_and_reveal_hidden_edits() {
     g.apply("reserve", "", "", json!(300)).unwrap();
     for top in [0., 40., 400., 200., 0.] {
         let html = g.render(top, 400.).unwrap();
-        assert_eq!(html.matches(r#"tabindex="0""#).count(), 1);
+        assert_eq!(html.matches(r#"tabindex="0" data-focused"#).count(), 1);
         assert!(g.row_html.len() <= 18);
         g.row_html.clear();
         g.paint = true;
@@ -229,4 +229,55 @@ fn escape_and_validate_before_render() {
             .is_err()
     );
     assert!(g.render(f64::NAN, 400.).is_err());
+}
+
+#[test]
+fn resize_reverts_original_width_and_enforces_bounds() {
+    let mut g = grid(2);
+    g.apply("width", "", "score", json!(123)).unwrap();
+    g.apply("resizeStart", "", "score", json!(77)).unwrap();
+    g.apply("resizeTo", "", "score", json!(-100)).unwrap();
+    assert!(g.draw().contains(r#"aria-valuenow="88""#));
+    g.apply("resizeCancel", "", "score", Value::Null).unwrap();
+    assert!(g.draw().contains(r#"aria-valuenow="123""#));
+    assert!(g.apply("resizeStop", "", "score", json!(12)).is_err());
+    g.apply("resizeStart", "", "score", json!(77)).unwrap();
+    g.apply("resizeStop", "", "score", json!(10077)).unwrap();
+    assert!(g.draw().contains(r#"aria-valuenow="10000""#));
+    g.apply("resizable", "", "score", json!(false)).unwrap();
+    assert!(!g.draw().contains(r#"role="separator""#));
+    assert!(g.apply("resizeStart", "", "score", json!(77)).is_err());
+}
+
+#[test]
+fn navigate_uses_visible_order_and_reveals_outside_window() {
+    let mut g = grid(100);
+    g.render(0., 160.).unwrap();
+    g.apply("navigate", "0", "score", json!("Ctrl+End"))
+        .unwrap();
+    assert!(
+        g.render(0., 160.)
+            .unwrap()
+            .contains(r#"data-scroll-target="3840""#)
+    );
+    assert_eq!(g.focus.as_ref().unwrap().0, 99);
+    g.apply("navigate", "99", "score", json!("PageUp")).unwrap();
+    assert_eq!(g.focus.as_ref().unwrap().0, 95);
+    g.apply("sort", "", "score", json!("desc")).unwrap();
+    g.apply("navigate", "95", "score", json!("ArrowDown"))
+        .unwrap();
+    assert_eq!(g.focus.as_ref().unwrap().0, 94);
+    assert!(g.apply("navigate", "94", "score", json!("bad")).is_err());
+}
+
+#[test]
+fn compressed_scroll_reaches_the_last_row_without_overshooting() {
+    let total = 40_000_000;
+    let height = 400;
+    let (start, _, extent) = super::view::scroll_range(total, height, 0);
+    assert_eq!(start, 0);
+    assert!(extent <= 16_000_000);
+    let (end, shift, _) = super::view::scroll_range(total, height, extent);
+    assert_eq!(end + height, total);
+    assert_eq!(end - shift, extent - height);
 }

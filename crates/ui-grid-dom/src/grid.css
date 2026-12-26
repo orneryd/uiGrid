@@ -1,10 +1,11 @@
 :host { display:block; min-width:0; font:inherit; color:inherit; --ui-grid-bg:Canvas; }
 * { box-sizing:border-box }
-.frame { overflow:auto; border:1px solid color-mix(in srgb,currentColor 20%,transparent) }
-section { min-width:100%; width:max-content }
-.viewport { height:var(--ui-grid-viewport-height,400px); overflow-y:auto; overflow-x:clip; overflow-anchor:none; scrollbar-gutter:stable }
+.frame { overflow:hidden; border:1px solid color-mix(in srgb,currentColor 20%,transparent) }
+section { width:100% }
+.viewport { height:var(--ui-grid-viewport-height,400px); overflow:auto; overflow-anchor:none; scrollbar-gutter:stable }
+ui-grid-wasm-row { min-width:100%; width:max-content }
 .line { display:grid; height:var(--ui-grid-row-height); align-items:stretch; background:var(--ui-grid-bg); border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent) }
-.headings { height:auto; min-height:var(--ui-grid-row-height); overflow-y:hidden; scrollbar-gutter:stable }
+.headings { height:auto; min-height:var(--ui-grid-row-height); overflow:hidden; scrollbar-gutter:stable }
 [role=columnheader], [role=gridcell] { min-width:0; padding:.25rem; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; background:inherit }
 [role=columnheader] { font-weight:600 }
 [aria-sort=ascending] button:first-child::after { content:" \2191" }
@@ -24,3 +25,7 @@ ui-grid-wasm-pager { display:flex; align-items:center; justify-content:space-bet
 
 .cell-focused { outline:2px solid Highlight; outline-offset:-2px }
 [role=alert] { color:MarkText; background:Mark }
+
+[role=columnheader] { position:relative; padding-inline-end:10px }
+.resizer { position:absolute; inset:0 0 0 auto; width:9px; cursor:col-resize; touch-action:none; border-inline-end:2px solid color-mix(in srgb,currentColor 24%,transparent) }
+.resizer:hover,.resizer:focus-visible { background:Highlight; outline-offset:-2px }
