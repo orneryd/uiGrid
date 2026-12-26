@@ -1,0 +1,26 @@
+:host { display:block; min-width:0; font:inherit; color:inherit; --ui-grid-bg:Canvas; }
+* { box-sizing:border-box }
+.frame { overflow:auto; border:1px solid color-mix(in srgb,currentColor 20%,transparent) }
+section { min-width:100%; width:max-content }
+.viewport { height:var(--ui-grid-viewport-height,400px); overflow-y:auto; overflow-x:clip; overflow-anchor:none; scrollbar-gutter:stable }
+.line { display:grid; height:var(--ui-grid-row-height); align-items:stretch; background:var(--ui-grid-bg); border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent) }
+.headings { height:auto; min-height:var(--ui-grid-row-height); overflow-y:hidden; scrollbar-gutter:stable }
+[role=columnheader], [role=gridcell] { min-width:0; padding:.25rem; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; background:inherit }
+[role=columnheader] { font-weight:600 }
+[aria-sort=ascending] button:first-child::after { content:" \2191" }
+[aria-sort=descending] button:first-child::after { content:" \2193" }
+[role=row][aria-selected=true] { background:color-mix(in srgb,Highlight 20%,var(--ui-grid-bg)) }
+[role=row]:hover { outline:1px solid Highlight; outline-offset:-1px }
+button,input { font:inherit; color:inherit; background:transparent; max-width:100% }
+button { cursor:pointer; border:none }
+input { display:block; width:100%; border:1px solid currentColor; border-radius:.2rem }
+ui-grid-wasm-filter,ui-grid-wasm-editor { display:block }
+ui-grid-wasm-pager { display:flex; align-items:center; justify-content:space-between; padding:.5rem }
+.before,.after { pointer-events:none }
+.group,.detail { display:flex; align-items:center; overflow:hidden }
+
+.detail { height:auto; min-height:var(--ui-grid-detail-height); }
+.detail [role=gridcell] { width:100%; white-space:normal; }
+
+.cell-focused { outline:2px solid Highlight; outline-offset:-2px }
+[role=alert] { color:MarkText; background:Mark }

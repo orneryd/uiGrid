@@ -1,0 +1,7 @@
+{
+  "name": "ui-grid-dom-templates",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node compile.mjs", "check": "node compile.mjs --check" },
+  "devDependencies": { "@ornery/web-components": "4.0.3", "jsdom": "^31.3.0" }
+}

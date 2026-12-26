@@ -1,0 +1,1 @@
+<ui-grid-wasm-editor><input data-action="edit" aria-label="{label}" value="{value}"></ui-grid-wasm-editor>

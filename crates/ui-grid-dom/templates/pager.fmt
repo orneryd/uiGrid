@@ -1,0 +1,1 @@
+<ui-grid-wasm-pager part="pagination" role="navigation"> <button type="button" data-action="previous">{previous}</button> <output>{page}</output> <button type="button" data-action="next">{next}</button> </ui-grid-wasm-pager>

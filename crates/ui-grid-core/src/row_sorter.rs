@@ -142,6 +142,17 @@ fn looks_like_number_string(value: &str) -> bool {
 }
 
 pub fn guess_sort_kind(column: &GridColumnDef, rows: &[GridRecord]) -> SortKind {
+    sort_kind_for_values(column, || {
+        rows.iter()
+            .map(|row| get_cell_value(row, column))
+            .find(|value| !value.is_null())
+    })
+}
+
+pub fn sort_kind_for_values(
+    column: &GridColumnDef,
+    sample: impl FnOnce() -> Option<Value>,
+) -> SortKind {
     // Column has a JS `sortingAlgorithm` callback that the Rust engine
     // can't invoke — defer to the host. The pipeline returns rows in
     // input order; the wasm bridge re-sorts after deserialization.
@@ -158,12 +169,7 @@ pub fn guess_sort_kind(column: &GridColumnDef, rows: &[GridRecord]) -> SortKind 
         return SortKind::Date;
     }
 
-    let first_non_null = rows
-        .iter()
-        .map(|row| get_cell_value(row, column))
-        .find(|value| !value.is_null());
-
-    match first_non_null {
+    match sample() {
         Some(Value::Number(_)) => SortKind::Number,
         Some(Value::Bool(_)) => SortKind::Boolean,
         Some(Value::String(value)) if looks_like_number_string(&value) => SortKind::NumberString,

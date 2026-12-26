@@ -1,0 +1,10 @@
+<div class="frame" part="grid">
+  <style>${props.rules}</style><style data-window="">${props.spacers}</style>
+  <section role="grid" aria-label="${props.title}" aria-rowcount="${props.count}" aria-colcount="${props.width}">
+    <div role="row" class="line headings" aria-rowindex="1">${props.headers}</div>
+    <div class="viewport" part="viewport" role="rowgroup" data-key="viewport">
+      <div class="before" aria-hidden="true"></div>${props.rows}<div class="after" aria-hidden="true"></div>
+    </div>
+  </section>
+  ${props.footer}
+</div>

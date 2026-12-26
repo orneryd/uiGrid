@@ -1,0 +1,232 @@
+use super::{DomGrid, Item};
+use serde_json::{Value, json};
+
+fn grid(count: usize) -> DomGrid {
+    let mut g = DomGrid::new();
+    g.apply("column", "", "score", json!("Score")).unwrap();
+    for i in 0..count {
+        g.apply("cell", &i.to_string(), "score", json!(i)).unwrap();
+    }
+    g
+}
+fn indices(g: &mut DomGrid) -> Vec<usize> {
+    g.refresh();
+    g.items
+        .iter()
+        .filter_map(|item| {
+            if let Item::Row(i) = item {
+                Some(*i)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn group_collapse_round_trips_and_projection_uses_page_indices() {
+    let mut g = grid(4);
+    g.apply("group", "", "score", Value::Null).unwrap();
+    g.apply("sort", "", "score", json!("desc")).unwrap();
+    let first = g.draw();
+    assert!(first.contains(r#"data-row="3" data-row-index="0""#));
+    let Item::Group(key, ..) = &g.items[6] else {
+        panic!("expected a group");
+    };
+    let key = key.clone();
+    g.apply("collapse", &key, "", Value::Null).unwrap();
+    let collapsed = g.draw();
+    assert!(!collapsed.contains(r#"data-row="3" data-row-index"#));
+    assert!(collapsed.contains(r#"data-row="2" data-row-index="1""#));
+    g.apply("save", "", "", Value::Null).unwrap();
+    g.apply("collapse", &key, "", Value::Null).unwrap();
+    assert_eq!(g.draw(), first);
+    g.apply("restore", "", "", Value::Null).unwrap();
+    assert_eq!(g.draw(), collapsed);
+    g.apply("group", "", "score", Value::Null).unwrap();
+    g.apply("sort", "", "score", json!("asc")).unwrap();
+    assert!(g.draw().contains(r#"data-row="3" data-row-index="3""#));
+}
+#[test]
+fn memoized_rows_match_cold_frames_and_reveal_hidden_edits() {
+    let mut g = grid(200);
+    g.apply("reserve", "", "", json!(300)).unwrap();
+    for top in [0., 40., 400., 200., 0.] {
+        let html = g.render(top, 400.).unwrap();
+        assert_eq!(html.matches(r#"tabindex="0""#).count(), 1);
+        assert!(g.row_html.len() <= 18);
+        g.row_html.clear();
+        g.paint = true;
+        assert_eq!(html, g.render(top, 400.).unwrap());
+    }
+    g.apply("cell", "199", "score", json!(220)).unwrap();
+    assert!(g.render(0., 400.).unwrap().is_empty());
+    g.apply("sort", "", "score", json!("desc")).unwrap();
+    assert!(g.draw().contains(">220</ui-grid-wasm-cell>"));
+    g.apply("cell", "0", "score", json!(300)).unwrap();
+    assert!(g.draw().contains(r#"data-row="0" data-row-index="0""#));
+    g.apply("filter", "", "score", json!("300")).unwrap();
+    assert_eq!(indices(&mut g), vec![0]);
+    g.draw();
+    g.apply("cell", "100", "score", json!(300)).unwrap();
+    assert!(g.draw().contains(r#"data-row="100""#));
+    g.apply("clear", "", "", Value::Null).unwrap();
+    g.draw();
+    g.apply("sort", "", "score", json!("none")).unwrap();
+    g.apply("filter", "", "score", json!("")).unwrap();
+    g.draw();
+    g.apply("cell", "new", "score", Value::Null).unwrap();
+    assert!(g.draw().contains(r#"data-row="new""#));
+}
+#[test]
+fn push_is_atomic_preserves_definition_order_and_rejects_duplicate_ids() {
+    let mut g = grid(1);
+    g.apply("column", "", "label", json!("Label")).unwrap();
+    g.apply("move", "", "label", json!(0)).unwrap();
+    g.push_value(json!("a")).unwrap();
+    g.push_value(json!(14)).unwrap();
+    assert_eq!(indices(&mut g), vec![0]);
+    assert!(g.apply("column", "", "late", json!("Late")).is_err());
+    g.push_value(json!(false)).unwrap();
+    assert_eq!(indices(&mut g), vec![0, 1]);
+    assert_eq!(g.values["label"], vec![Value::Null, json!(false)]);
+    assert_eq!(g.values["score"][1], 14);
+    for v in [json!("a"), json!(0)] {
+        g.push_value(v).unwrap();
+    }
+    assert!(g.push_value(json!("wrong")).is_err());
+    g.push_value(json!("b")).unwrap();
+    g.apply("cancelRow", "", "", Value::Null).unwrap();
+    assert!(g.push_value(Value::Null).is_err());
+    assert_eq!(g.keys.len(), 2);
+    assert_eq!(g.values["score"][1], 14);
+}
+
+#[test]
+fn accelerated_numeric_order_matches_core_for_missing_mixed_and_equal_values() {
+    use ui_grid_core::row_sorter::{SortKind, compare_values};
+    let mut g = grid(0);
+    g.apply("type", "", "score", json!("number")).unwrap();
+    for i in 0..5000 {
+        g.push_value(json!(i.to_string())).unwrap();
+        g.push_value(match i % 8 {
+            0 => Value::Null,
+            1 => json!(true),
+            2 => json!("2"),
+            3 => json!(-0.0),
+            4 => json!(-1.5),
+            _ => json!(i % 7),
+        })
+        .unwrap();
+    }
+    g.apply("column", "", "extra", json!("Extra")).unwrap();
+    g.apply("cell", "sparse", "extra", json!(0)).unwrap();
+    for direction in ["asc", "desc"] {
+        let mut expected = (0..g.keys.len()).collect::<Vec<_>>();
+        let value = |i: usize| g.values["score"].get(i).unwrap_or(&Value::Null);
+        expected.sort_by(|&a, &b| {
+            let order = compare_values(SortKind::Number, value(a), value(b));
+            if direction == "asc" {
+                order
+            } else {
+                order.reverse()
+            }
+        });
+        g.apply("sort", "", "score", json!(direction)).unwrap();
+        assert_eq!(indices(&mut g), expected);
+    }
+}
+
+#[test]
+fn numeric_changes_update_the_order_without_cross_grid_state() {
+    let mut a = grid(12);
+    let mut b = grid(12);
+    a.apply("sort", "", "score", json!("desc")).unwrap();
+    assert_eq!(indices(&mut a)[0], 11);
+    a.apply("cell", "2", "score", json!(13)).unwrap();
+    assert_eq!(indices(&mut a)[0], 2);
+    assert_eq!(indices(&mut b), (0..12).collect::<Vec<_>>());
+    assert!(b.apply("cell", "0", "score", json!({"bad":true})).is_err());
+    assert_eq!(b.values["score"][0], 0);
+}
+#[test]
+fn retained_state_and_external_pages() {
+    let mut g = grid(9);
+    g.apply("pageSize", "", "", json!(3)).unwrap();
+    g.apply("page", "", "", json!(2)).unwrap();
+    g.apply("select", "4", "", json!(true)).unwrap();
+    g.apply("save", "", "", Value::Null).unwrap();
+    g.apply("filter", "", "score", json!("8")).unwrap();
+    g.apply("select", "4", "", json!(false)).unwrap();
+    assert_eq!(indices(&mut g), vec![8]);
+    g.apply("restore", "", "", Value::Null).unwrap();
+    assert_eq!(indices(&mut g), vec![3, 4, 5]);
+    assert!(g.selected.contains(&4));
+    g.apply("externalTotal", "", "", json!(90)).unwrap();
+    g.apply("page", "", "", json!(30)).unwrap();
+    assert_eq!(indices(&mut g).len(), 9);
+    assert_eq!(g.ctx.current_page, 30);
+}
+#[test]
+fn tall_detail_outside_window_contributes_to_offset_and_collapse_clamps() {
+    let mut g = grid(100);
+    g.apply("details", "", "", json!(true)).unwrap();
+    g.apply("detail", "0", "", Value::Null).unwrap();
+    g.apply("measure", "0", "", json!(300)).unwrap();
+    g.render(1100., 200.).unwrap();
+    let (start, _, before, _) = g.visible_window();
+    assert_eq!((start, before), (17, 940));
+    assert!(g.render(1100., 200.).unwrap().is_empty());
+    g.apply("detail", "0", "", Value::Null).unwrap();
+    let html = g.render(4100., 200.).unwrap();
+    assert!(html.contains("data-row=\"99\""));
+    assert_eq!(g.visible_window(), (91, 100, 3640, 0));
+}
+#[test]
+fn tree_reveal_is_transient_and_invalid_links_are_atomic() {
+    let mut g = grid(3);
+    for (child, parent) in [("2", "1"), ("1", "0")] {
+        g.apply("parent", child, "", json!(parent)).unwrap();
+    }
+    assert!(g.apply("parent", "0", "", json!("2")).is_err());
+    assert_eq!(indices(&mut g), vec![0]);
+    g.apply("filter", "", "score", json!("2")).unwrap();
+    assert_eq!(indices(&mut g), vec![0, 1, 2]);
+    g.apply("tree", "1", "", Value::Null).unwrap();
+    assert_eq!(indices(&mut g), vec![0, 1]);
+    g.apply("filter", "", "score", json!("")).unwrap();
+    assert_eq!(indices(&mut g), vec![0]);
+}
+#[test]
+fn flat_and_structured_order_agree() {
+    for direction in ["asc", "desc", "none"] {
+        for filter in ["", "1", "*2"] {
+            let mut g = grid(40);
+            g.apply("filter", "", "score", json!(filter)).unwrap();
+            g.apply("sort", "", "score", json!(direction)).unwrap();
+            g.apply("pageSize", "", "", json!(7)).unwrap();
+            let flat = indices(&mut g);
+            g.apply("details", "", "", json!(true)).unwrap();
+            g.apply("detail", "1", "", Value::Null).unwrap();
+            assert_eq!(indices(&mut g), flat);
+        }
+    }
+}
+#[test]
+fn escape_and_validate_before_render() {
+    let mut g = grid(1);
+    g.apply("required", "", "score", json!(true)).unwrap();
+    g.apply("cell", "0", "score", Value::Null).unwrap();
+    assert!(g.draw().contains("role=\"alert\""));
+    g.apply("cell", "0", "score", json!("<b>unsafe & \"text\"</b>"))
+        .unwrap();
+    let html = g.draw();
+    assert!(html.contains("&lt;b&gt;unsafe &amp; &quot;text&quot;&lt;/b&gt;"));
+    assert!(!html.contains("role=\"alert\""));
+    assert!(!html.contains(" style="));
+    assert!(
+        g.apply("width", "", "score", json!("10px;color:red"))
+            .is_err()
+    );
+    assert!(g.render(f64::NAN, 400.).is_err());
+}

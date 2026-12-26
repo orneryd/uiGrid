@@ -167,29 +167,39 @@ pub fn setup_filters(filters: &[GridFilterDescriptor]) -> Vec<ParsedFilter> {
 }
 
 pub fn run_column_filter(row: &GridRecord, column: &GridColumnDef, filter: &ParsedFilter) -> bool {
-    let mut value = get_cell_value(row, column);
-    if value.is_null() {
-        value = Value::String(String::new());
-    }
+    run_value_filter(&get_cell_value(row, column), filter)
+}
+
+pub fn run_value_filter(value: &Value, filter: &ParsedFilter) -> bool {
+    let empty;
+    let value = if value.is_null() {
+        empty = Value::String(String::new());
+        &empty
+    } else {
+        value
+    };
 
     match &filter.condition {
-        ParsedCondition::Regex(regex) => regex.is_match(&value_to_string(&value)),
+        ParsedCondition::Regex(regex) => match value {
+            Value::String(s) => regex.is_match(s),
+            _ => regex.is_match(&value_to_string(value)),
+        },
         ParsedCondition::Comparator(condition) => match condition {
             FilterCondition::NotEqual => {
-                value_to_string(&value)
+                value_to_string(value)
                     != value_to_string(filter.term.as_ref().unwrap_or(&Value::Null))
             }
             FilterCondition::GreaterThan => {
-                compare_filter_values(&value, filter.term.as_ref(), filter.date) > 0
+                compare_filter_values(value, filter.term.as_ref(), filter.date) > 0
             }
             FilterCondition::GreaterThanOrEqual => {
-                compare_filter_values(&value, filter.term.as_ref(), filter.date) >= 0
+                compare_filter_values(value, filter.term.as_ref(), filter.date) >= 0
             }
             FilterCondition::LessThan => {
-                compare_filter_values(&value, filter.term.as_ref(), filter.date) < 0
+                compare_filter_values(value, filter.term.as_ref(), filter.date) < 0
             }
             FilterCondition::LessThanOrEqual => {
-                compare_filter_values(&value, filter.term.as_ref(), filter.date) <= 0
+                compare_filter_values(value, filter.term.as_ref(), filter.date) <= 0
             }
             _ => true,
         },
