@@ -1,0 +1,19 @@
+[package]
+name = "ui-grid-dom"
+description = "Primitive-input, retained UI Grid HTML renderer"
+repository = "https://github.com/orneryd/uiGrid"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+indexmap = "2.15.0"
+serde_json.workspace = true
+ui-grid-core = { path = "../ui-grid-core" }
+ui-grid-virtualization = { path = "../ui-grid-virtualization" }
+wasm-bindgen.workspace = true

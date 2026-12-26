@@ -1,0 +1,1 @@
+<ui-grid-wasm-header role="columnheader" part="header" class="c{index}" aria-sort="{order}" aria-colindex="{index}" data-col="{column}" data-key="head-{index}"> <button data-action="sort" type="button"><slot name="header-{column}">{label}</slot></button>{tools} </ui-grid-wasm-header>

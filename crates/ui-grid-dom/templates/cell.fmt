@@ -1,0 +1,1 @@
+<ui-grid-wasm-cell role="gridcell" part="cell" class="c{index} {state}" tabindex="{tab}" data-focused="{focused}" aria-colindex="{index}" data-col="{column}">{content}</ui-grid-wasm-cell>

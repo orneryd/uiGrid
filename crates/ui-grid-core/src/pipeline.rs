@@ -155,8 +155,17 @@ fn pipeline_elapsed_ms(_: ()) -> f64 {
 
 pub fn build_grid_pipeline(context: &BuildGridPipelineContext) -> PipelineResult {
     let started_at = pipeline_started_at();
-    let mut rows = build_grid_rows_cached(context);
+    let rows = build_grid_rows_cached(context);
+    let mut result = build_grid_pipeline_from_rows(context, rows);
+    result.pipeline_ms = pipeline_elapsed_ms(started_at);
+    result
+}
 
+/// Run the shared pipeline on caller-owned rows without consulting the pointer cache.
+pub fn build_grid_pipeline_from_rows(
+    context: &BuildGridPipelineContext,
+    mut rows: Vec<GridRow>,
+) -> PipelineResult {
     let visible_rows = if is_tree_enabled(&context.options) {
         filter_and_flatten_grid_tree_rows(
             &rows,
@@ -230,7 +239,7 @@ pub fn build_grid_pipeline(context: &BuildGridPipelineContext) -> PipelineResult
         visible_rows: paged_rows,
         virtualization_enabled: is_virtualization_enabled(&context.options, display_items.len()),
         display_items,
-        pipeline_ms: pipeline_elapsed_ms(started_at),
+        pipeline_ms: 0.0,
         total_items,
     }
 }

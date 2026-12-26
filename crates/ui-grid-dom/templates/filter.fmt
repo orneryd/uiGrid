@@ -1,0 +1,1 @@
+<ui-grid-wasm-filter><slot name="filter-{column}"><input type="search" data-action="filter" aria-label="{label}" value="{term}"></slot></ui-grid-wasm-filter>

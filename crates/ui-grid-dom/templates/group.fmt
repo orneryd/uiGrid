@@ -1,0 +1,1 @@
+<ui-grid-wasm-group class="line group" role="row" aria-rowindex="{position}" data-row="{key}"><div role="gridcell"><button type="button" data-action="collapse" aria-label="{action} {label}" aria-expanded="{open}"><slot name="group-row-{key}">{label} ({count})</slot></button></div></ui-grid-wasm-group>
