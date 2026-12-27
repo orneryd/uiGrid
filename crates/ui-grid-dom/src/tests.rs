@@ -405,3 +405,69 @@ fn external_page_labels_use_logical_offsets_without_reslicing() {
     g.apply("page", "", "", json!(9)).unwrap();
     assert!(g.draw().contains("81-86 of 86"));
 }
+
+#[test]
+fn csv_import_is_atomic_and_export_respects_selection_and_column_policy() {
+    let mut g = grid(1);
+    g.apply("column", "", "team", json!("Group")).unwrap();
+    for invalid in [
+        "id,Score\n2,3\n0,0",
+        "id,Score\n1,3\n1,4",
+        "other,Score\n1,3",
+        "id,Score\n1",
+    ] {
+        assert!(g.apply("importCsv", "", "id", json!(invalid)).is_err());
+        assert_eq!(g.keys.len(), 1);
+    }
+    g.apply(
+        "importCsv",
+        "",
+        "id",
+        json!("id,Score,Group\r\n1,3,\"A,B\"\r\n2,4,A"),
+    )
+    .unwrap();
+    assert_eq!(g.values["team"][1], "A,B");
+    g.apply("csvSelected", "", "", json!(true)).unwrap();
+    g.apply("select", "1", "", json!(true)).unwrap();
+    g.apply("csvSeparator", "", "", json!(";")).unwrap();
+    assert_eq!(g.csv(), "Score;Group\n3;A,B");
+    g.apply("csvSuppress", "", "team", json!(true)).unwrap();
+    assert_eq!(g.csv(), "Score\n3");
+}
+
+#[test]
+fn load_once_per_completion_at_both_ends() {
+    let mut g = grid(100);
+    g.apply("infiniteDown", "", "", json!(true)).unwrap();
+    g.apply("infiniteUp", "", "", json!(true)).unwrap();
+    assert!(!g.render(0., 200.).unwrap().contains("data-load=\"up\""));
+    assert!(
+        g.render(3800., 200.)
+            .unwrap()
+            .contains("data-load=\"down\"")
+    );
+    assert!(
+        !g.render(3790., 200.)
+            .unwrap()
+            .contains("data-load=\"down\"")
+    );
+    g.apply("dataLoaded", "", "", Value::Null).unwrap();
+    assert!(!g.render(2000., 200.).unwrap().contains("data-load=\"up\""));
+    assert!(g.render(0., 200.).unwrap().contains("data-load=\"up\""));
+}
+
+#[test]
+fn import_preserves_numeric_order_and_rejects_malformed_typed_cells() {
+    let mut g = grid(2);
+    g.apply("type", "", "score", json!("number")).unwrap();
+    g.apply("sort", "", "score", json!("desc")).unwrap();
+    assert!(
+        g.apply("importCsv", "", "id", json!("id,Score\n2,91\n3,NaN"))
+            .is_err()
+    );
+    assert_eq!(g.keys.len(), 2);
+    g.apply("importCsv", "", "id", json!("id,Score\n2,91\n3,13"))
+        .unwrap();
+    assert_eq!(indices(&mut g), [2, 3, 1, 0]);
+    assert_eq!(g.csv(), "Score\n91\n13\n1\n0");
+}

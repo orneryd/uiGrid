@@ -52,7 +52,15 @@ component!(
 component!(group, "collapse");
 component!(
     pager,
-    "page" | "pageSize" | "previous" | "next" | "externalTotal"
+    "infiniteUp"
+        | "infiniteDown"
+        | "loadThreshold"
+        | "dataLoaded"
+        | "page"
+        | "pageSize"
+        | "previous"
+        | "next"
+        | "externalTotal"
 );
 component!(template, "slot" | "template");
 

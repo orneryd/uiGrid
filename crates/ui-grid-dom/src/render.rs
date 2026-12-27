@@ -206,7 +206,8 @@ impl DomGrid {
         let count = self.items.len();
         let target = self.reveal_focus();
         let (start, end, before, after) = self.visible_window();
-        if !self.paint && self.window == Some((start, end, before, after)) {
+        let request = self.load_request();
+        if request.is_empty() && !self.paint && self.window == Some((start, end, before, after)) {
             return String::new();
         }
         self.window = Some((start, end, before, after));
@@ -502,6 +503,7 @@ impl DomGrid {
         };
         format!(
             include_str!("../templates/frame.fmt"),
+            request = request,
             target = target.map(|t| t.to_string()).unwrap_or_default(),
             rules = rules,
             spacers = format_args!(".before{{height:{before}px}}.after{{height:{after}px}}"),

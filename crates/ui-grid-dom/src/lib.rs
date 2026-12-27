@@ -1,4 +1,5 @@
 mod components;
+mod data;
 mod render;
 mod state;
 #[cfg(test)]
@@ -10,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use ui_grid_core::{
     constants::SortDirection,
     edit::parse_grid_edited_value,
-    export::export_csv_rows,
+    models::GridInfiniteScrollState,
     models::{
         BuildGridPipelineContext, GridColumnDef, GridColumnType, GridOptions, GridRow, SortState,
     },
@@ -48,6 +49,12 @@ pub struct DomGrid {
     layout_dirty: bool,
     column_order: Vec<String>,
     row_state: HashMap<usize, &'static str>,
+    infinite: GridInfiniteScrollState,
+    threshold: usize,
+    scrolled: bool,
+    export_selected: bool,
+    separator: Option<String>,
+    suppressed: HashSet<String>,
     selected: HashSet<usize>,
     anchor: Option<usize>,
     editing: Option<(usize, String)>,
@@ -99,6 +106,12 @@ impl DomGrid {
             parents: HashMap::new(),
             column_order: Vec::new(),
             row_state: HashMap::new(),
+            infinite: Default::default(),
+            threshold: 20,
+            scrolled: false,
+            export_selected: false,
+            separator: None,
+            suppressed: Default::default(),
             selected: HashSet::new(),
             anchor: None,
             editing: None,
@@ -149,23 +162,16 @@ impl DomGrid {
         if !top.is_finite() || !height.is_finite() || height < 0.0 {
             return Err("invalid viewport".into());
         }
-        self.scroll = top.clamp(0., u32::MAX as f64) as usize;
+        let next = top.clamp(0., u32::MAX as f64) as usize;
+        self.scrolled = next != self.scroll;
+        self.scroll = next;
         self.height = (height as usize).clamp(1, 100_000);
         Ok(self.draw())
     }
 
     #[wasm_bindgen(js_name=exportCsv)]
     pub fn export_csv(&mut self) -> String {
-        self.refresh();
-        let rows = self
-            .items
-            .iter()
-            .filter_map(|item| match item {
-                Item::Row(i) => Some(self.materialize_row(*i)),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        export_csv_rows(&self.ctx.columns, &rows)
+        self.csv()
     }
 }
 
@@ -283,6 +289,37 @@ impl DomGrid {
         }
         let mut rebuild = true;
         match op {
+            "csvSelected" => {
+                self.export_selected = flag(&v)?;
+                return Ok(());
+            }
+            "csvSeparator" => {
+                let separator = text(&v)?;
+                if separator.chars().count() != 1 || separator.contains(['"', '\r', '\n']) {
+                    return Err("expected one CSV separator");
+                }
+                self.separator = Some(separator.to_owned());
+                return Ok(());
+            }
+            "csvSuppress" => {
+                self.column(field)?;
+                if flag(&v)? {
+                    self.suppressed.insert(field.into());
+                } else {
+                    self.suppressed.remove(field);
+                }
+                return Ok(());
+            }
+            "importCsv" => self.import_csv(field, text(&v)?)?,
+            "infiniteUp" | "infiniteDown" | "loadThreshold" | "dataLoaded" => {
+                match op {
+                    "infiniteUp" => self.infinite.scroll_up = flag(&v)?,
+                    "infiniteDown" => self.infinite.scroll_down = flag(&v)?,
+                    "loadThreshold" => self.threshold = number(&v, 1_000_000)?,
+                    _ => self.infinite.data_loading = false,
+                }
+                return Ok(());
+            }
             "cancelRow" => {
                 self.pending.clear();
                 return Ok(());
@@ -468,6 +505,7 @@ impl DomGrid {
                     values.clear();
                 }
                 self.keys.clear();
+                self.infinite.data_loading = false;
                 self.row_state.clear();
                 self.selected.clear();
                 self.anchor = None;
