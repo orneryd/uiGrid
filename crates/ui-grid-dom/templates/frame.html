@@ -1,4 +1,4 @@
-<div class="frame grid-frame" part="grid" data-load="${props.request}" data-scroll-target="${props.target}">
+<div class="frame grid-frame${props.mode}" part="grid" data-load="${props.request}" data-scroll-target="${props.target}">
   <style>${props.rules}</style><style data-window="">${props.spacers}</style>
   <section class="grid-table" role="grid" aria-label="${props.title}" aria-rowcount="${props.count}" aria-colcount="${props.width}">
     <div class="headings grid-header-strip"><div role="row" class="line header-grid" aria-rowindex="1">${props.headers}</div></div>

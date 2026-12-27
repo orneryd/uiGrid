@@ -9,7 +9,7 @@ const dom = new JSDOM();
 globalThis.DOMParser = dom.window.DOMParser;
 const scratch = await mkdtemp(resolve('.compile-'));
 try {
-  for (const name of ['frame', 'header', 'cell', 'row', 'pager', 'filter', 'editor', 'group', 'pin']) {
+  for (const name of ['frame', 'header', 'cell', 'row', 'pager', 'filter', 'editor', 'group', 'pin', 'checkbox', 'select-all']) {
     const file = resolve(name + '.html');
     const html = await readFile(file, 'utf8');
     // Only compile reviewed files. No grid data enters the loader or its expression evaluator.

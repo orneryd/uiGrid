@@ -57,3 +57,9 @@ The browser package supplies the shared UI Grid theme. Rust emits the header, fi
 - Use `npm run test:parity` in the companion JS checkout after building both browser packages to compare visible values, layout, styling and interactions.
 
 `set("importCsv", "", "id", source)` appends CSV rows with unique keys from the indicated header. Fields match declared columns. Numeric and boolean values are parsed before any row is added. `csvSelected`, `csvSeparator` and `csvSuppress` configure the CSV output. Use the pager actions `infiniteUp`, `infiniteDown` and `loadThreshold` to enable edge requests. The frame's `data-load` value tells the host to request more rows. Send `dataLoaded` after handling the request to rearm it.
+
+### Selection checkboxes and validation
+
+Use `header("checkboxWidth", "", "", 30)` to add a leading checkbox column. Widths from 16 through 4096 are pixels. Zero removes the column. The reserved name `selectionRowHeaderCol` is never a data field while enabled. Bulk input and CSV keep their original column order. A data cell click moves focus, and the checkbox changes selection. Send `header("toggleAll", "", "", null)` for a header click or `row("checkKey", key, "selectionRowHeaderCol", null)` for a keyboard toggle. Use `row("select", key, "", true)` to select by key.
+
+Length validators use UTF-16 code units to match JavaScript string length. Invalid cells expose a localized title and an accessible alert. The standalone build enables only the regex features used by the filter language. Run `cargo test -p ui-grid-core --no-default-features --locked` and `cargo test -p ui-grid-dom --locked` separately to exercise this configuration outside workspace feature unification.

@@ -489,3 +489,41 @@ fn drag_paints_only_visited_rows_and_reverses_on_a_selected_start() {
     assert!(g.apply("paint", "1", "", json!(false)).is_err());
     assert!(g.apply("paint", "1", "", Value::Null).is_err());
 }
+
+#[test]
+fn checkbox_selection_is_page_scoped_and_survives_window_changes() {
+    let mut g = grid(300);
+    g.apply("pageSize", "", "", json!(100)).unwrap();
+    g.apply("checkboxWidth", "", "", json!(30)).unwrap();
+    g.apply("select", "1", "score", Value::Null).unwrap();
+    assert!(g.selected.is_empty());
+    g.apply("toggleAll", "", "", Value::Null).unwrap();
+    assert_eq!(g.selected.len(), 100);
+    let checked = r#"aria-label="Select all rows" aria-checked="true""#;
+    assert!(g.render(0., 200.).unwrap().contains(checked));
+    assert!(g.render(1000., 200.).unwrap().contains(checked));
+    g.apply("checkKey", "25", super::CHECKBOX, Value::Null)
+        .unwrap();
+    assert!(!g.draw().contains(checked));
+    assert_eq!(g.selected.len(), 99);
+    g.apply("page", "", "", json!(2)).unwrap();
+    assert!(!g.draw().contains(checked));
+    assert!(g.selected.is_empty());
+    assert!(!g.csv().contains(super::CHECKBOX));
+}
+
+#[test]
+fn checkbox_column_reserves_its_name_only_when_enabled() {
+    let mut g = grid(1);
+    assert!(g.apply("checkboxWidth", "", "", json!(15)).is_err());
+    g.apply("checkboxWidth", "", "", json!(34)).unwrap();
+    assert!(
+        g.apply("column", "", super::CHECKBOX, json!("Real"))
+            .is_err()
+    );
+    g.apply("checkboxWidth", "", "", json!(0)).unwrap();
+    assert!(!g.draw().contains("data-checkbox"));
+    g.apply("column", "", super::CHECKBOX, json!("Real"))
+        .unwrap();
+    assert!(g.apply("checkboxWidth", "", "", json!(34)).is_err());
+}

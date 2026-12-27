@@ -53,5 +53,9 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Cargo test
         run: cargo test --workspace
+      - name: Test the standalone DOM renderer feature set
+        run: |
+          cargo test -p ui-grid-core --no-default-features --locked
+          cargo test -p ui-grid-dom --locked
       - name: Cargo check wasm
         run: cargo check --workspace --exclude ui-grid-egui --target wasm32-unknown-unknown

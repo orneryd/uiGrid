@@ -28,6 +28,8 @@ extern "C" {
     pub type Scalar;
 }
 
+const CHECKBOX: &str = "selectionRowHeaderCol";
+
 enum Item {
     Row(usize),
     Group(String, String, String, usize, bool),
@@ -55,6 +57,8 @@ pub struct DomGrid {
     export_selected: bool,
     separator: Option<String>,
     suppressed: HashSet<String>,
+    checkbox_width: usize,
+    row_focus: Option<usize>,
     selected: HashSet<usize>,
     anchor: Option<usize>,
     brush: Option<bool>,
@@ -113,6 +117,8 @@ impl DomGrid {
             export_selected: false,
             separator: None,
             suppressed: Default::default(),
+            checkbox_width: 0,
+            row_focus: None,
             selected: HashSet::new(),
             anchor: None,
             brush: None,
@@ -235,6 +241,18 @@ impl DomGrid {
     fn lookup(&self, key: &str) -> Result<usize, &'static str> {
         self.keys.get_index_of(key).ok_or("unknown row")
     }
+    fn all_checked(&self) -> bool {
+        if self.selected.is_empty() {
+            return false;
+        }
+        if !self.structured() {
+            return self.selected.len() == self.items.len();
+        }
+        self.items
+            .iter()
+            .all(|item| !matches!(item,Item::Row(i) if !self.selected.contains(i)))
+    }
+
     fn pages(&self) -> usize {
         get_total_pages_value(&self.ctx.options, self.total, self.ctx.page_size)
     }
@@ -383,7 +401,7 @@ impl DomGrid {
                 if !self.pending.is_empty() {
                     return Err("finish the pending row first");
                 }
-                if !valid(field) {
+                if !valid(field) || (self.checkbox_width != 0 && field == CHECKBOX) {
                     return Err("invalid column");
                 }
                 let label = text(&v)?.to_owned();
@@ -514,6 +532,7 @@ impl DomGrid {
                 self.anchor = None;
                 self.brush = None;
                 self.editing = None;
+                self.row_focus = None;
                 self.focus = None;
                 self.reveal = None;
                 self.parents.clear();
@@ -654,9 +673,28 @@ impl DomGrid {
                 self.paint = true;
                 return Ok(());
             }
-            "selectAll" => {
+            "checkboxWidth" => {
+                let width = number(&v, 4096)?;
+                if width != 0 && (width < 16 || self.values.contains_key(CHECKBOX)) {
+                    return Err("invalid checkbox column");
+                }
+                if width == 0 {
+                    self.row_focus = None;
+                    if self.focus.as_ref().is_some_and(|(_, col)| col == CHECKBOX) {
+                        self.focus = None;
+                    }
+                }
+                self.checkbox_width = width;
+                rebuild = false;
+            }
+            "selectAll" | "toggleAll" => {
                 self.refresh();
-                let select = flag(&v)?;
+                let select = if op == "toggleAll" {
+                    self.focus = None;
+                    !self.all_checked()
+                } else {
+                    flag(&v)?
+                };
                 self.selected.clear();
                 if select {
                     self.selected
@@ -669,9 +707,22 @@ impl DomGrid {
                 self.brush = None;
                 rebuild = false;
             }
+            "selectRange" | "select"
+                if self.checkbox_width != 0
+                    && !field.is_empty()
+                    && field != CHECKBOX
+                    && v.is_null() =>
+            {
+                let i = self.lookup(key)?;
+                self.column(field)?;
+                self.row_focus = Some(i);
+                self.focus = Some((i, field.into()));
+                rebuild = false;
+            }
             "selectRange" => {
                 let i = self.lookup(key)?;
-                if !field.is_empty() {
+                let checkbox = self.checkbox_width != 0 && field == CHECKBOX;
+                if !checkbox && !field.is_empty() {
                     self.column(field)?;
                 }
                 self.refresh();
@@ -687,16 +738,23 @@ impl DomGrid {
                         self.selected.insert(*r);
                     }
                 }
+                if checkbox {
+                    self.row_focus = Some(i);
+                }
                 if !field.is_empty() {
                     self.focus = Some((i, field.into()));
                 }
                 self.anchor = Some(i);
                 rebuild = false;
             }
-            "select" | "paint" => {
+            "select" | "paint" | "checkKey" => {
                 let i = self.lookup(key)?;
-                if !field.is_empty() {
+                let checkbox = self.checkbox_width != 0 && field == CHECKBOX;
+                if !checkbox && !field.is_empty() {
                     self.column(field)?;
+                }
+                if op == "checkKey" && !checkbox {
+                    return Err("expected checkbox");
                 }
                 let selected = if op == "paint" {
                     if flag(&v)? {
@@ -708,6 +766,9 @@ impl DomGrid {
                 } else {
                     flag(&v)?
                 };
+                if checkbox && op != "checkKey" {
+                    self.row_focus = Some(i);
+                }
                 if !field.is_empty() {
                     self.focus = Some((i, field.into()));
                 }
@@ -729,7 +790,7 @@ impl DomGrid {
             "previous" => self.ctx.current_page = self.ctx.current_page.saturating_sub(1).max(1),
             "next" => self.ctx.current_page = self.ctx.current_page.saturating_add(1),
             "template" => {
-                if !valid(field) {
+                if !valid(field) || (self.checkbox_width != 0 && field == CHECKBOX) {
                     return Err("invalid template field");
                 }
                 if flag(&v)? {
@@ -873,6 +934,7 @@ impl DomGrid {
                 | "measure"
                 | "select"
                 | "paint"
+                | "checkKey"
                 | "selectRange"
                 | "selectAll"
                 | "beginEdit"

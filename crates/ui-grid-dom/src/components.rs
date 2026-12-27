@@ -19,7 +19,9 @@ macro_rules! component {
 
 component!(
     header,
-    "sort"
+    "checkboxWidth"
+        | "toggleAll"
+        | "sort"
         | "group"
         | "move"
         | "drop"
@@ -47,7 +49,8 @@ component!(
 );
 component!(
     row,
-    "rowState"
+    "checkKey"
+        | "rowState"
         | "paint"
         | "select"
         | "selectRange"

@@ -129,7 +129,7 @@ impl GridValidatorRegistry {
                     return Ok(true);
                 }
                 let threshold = value_to_string(argument).parse::<usize>().unwrap_or(0);
-                Ok(value_to_string(new_value).len() >= threshold)
+                Ok(value_to_string(new_value).encode_utf16().count() >= threshold)
             }
             "maxLength" => {
                 if is_blank(new_value) {
@@ -138,7 +138,7 @@ impl GridValidatorRegistry {
                 let threshold = value_to_string(argument)
                     .parse::<usize>()
                     .unwrap_or(usize::MAX);
-                Ok(value_to_string(new_value).len() <= threshold)
+                Ok(value_to_string(new_value).encode_utf16().count() <= threshold)
             }
             _ => Err(format!("Invalid validator name: {name}")),
         }
@@ -522,6 +522,26 @@ mod tests {
             labels.validate_required
         );
         assert!(registry.get_message("minLength", &json!(5)).contains('5'));
+    }
+
+    #[test]
+    fn length_limits_count_javascript_utf16_code_units() {
+        let registry = create_grid_validator_registry(&GridLabels::default());
+        for (text, units) in [("é", 1), ("😀", 2), ("e\u{301}", 2)] {
+            for limit in 1..=3 {
+                for (rule, expected) in
+                    [("minLength", units >= limit), ("maxLength", units <= limit)]
+                {
+                    assert_eq!(
+                        registry
+                            .run_validator(rule, &json!(limit), &Value::Null, &json!(text))
+                            .unwrap(),
+                        expected,
+                        "{text} {rule} {limit}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

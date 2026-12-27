@@ -265,7 +265,12 @@ impl DomGrid {
         arrow: &str,
     ) -> Result<(), &'static str> {
         let i = self.lookup(key)?;
-        let col = self.column(field)?;
+        let offset = usize::from(self.checkbox_width != 0);
+        let col = if offset != 0 && field == super::CHECKBOX {
+            0
+        } else {
+            self.column(field)? + offset
+        };
         self.refresh();
         let matches_row = |item: &Item| matches!(item,Item::Row(r) if *r==i);
         let position = self
@@ -281,7 +286,7 @@ impl DomGrid {
         let Some(position) = position else {
             return Ok(());
         };
-        let last = self.ctx.columns.len() - 1;
+        let last = self.ctx.columns.len() + offset - 1;
         let page = (self.height / self.ctx.row_size).max(1);
         let (cursor, step, dest) = match arrow {
             "Home" => (position, 0, 0),
@@ -308,7 +313,12 @@ impl DomGrid {
         let mut cursor = cursor;
         while let Some(item) = self.items.get(cursor) {
             if let Item::Row(r) = item {
-                self.focus = Some((*r, self.ctx.columns[dest].name.clone()));
+                let field = if dest < offset {
+                    super::CHECKBOX
+                } else {
+                    &self.ctx.columns[dest - offset].name
+                };
+                self.focus = Some((*r, field.into()));
                 self.reveal = Some(cursor);
                 break;
             }

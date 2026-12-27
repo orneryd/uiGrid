@@ -40,7 +40,16 @@ pub(super) fn width(c: &ui_grid_core::models::GridColumnDef) -> usize {
         .unwrap_or(176)
 }
 
+fn mark(checked: bool) -> &'static str {
+    if checked {
+        " ui-grid-selection-checkbox-checked"
+    } else {
+        ""
+    }
+}
+
 pub(super) struct Header {
+    checked: bool,
     rules: String,
     headers: String,
     filters: String,
@@ -60,7 +69,15 @@ impl DomGrid {
         }
     }
 
-    fn build_header(&self) -> Header {
+    fn checkbox_pin(&self) -> &'static str {
+        if self.ctx.columns.iter().any(|c| c.pinned_left) {
+            " is-pinned"
+        } else {
+            ""
+        }
+    }
+
+    fn build_header(&self, checked: bool) -> Header {
         let labels = &self.ctx.options.labels;
         let size = self.ctx.row_size;
         let detail_height = self.ctx.options.expandable_row_height.unwrap_or(150);
@@ -74,13 +91,31 @@ impl DomGrid {
             size, detail_height
         )
         .unwrap();
+        let offset = usize::from(self.checkbox_width != 0);
+        if offset != 0 {
+            write!(rules, " {}px", self.checkbox_width).unwrap();
+        }
         for c in &self.ctx.columns {
             write!(rules, " {}px", width(c)).unwrap();
         }
         rules.push('}');
         let mut headers = String::new();
         let mut filters = String::new();
-        let mut left = 0;
+        let mut left = self.checkbox_width;
+        if offset != 0 {
+            let pin = self.checkbox_pin();
+            write!(
+                headers,
+                include_str!("../templates/select-all.fmt"),
+                pin = pin,
+                checked = checked,
+                mark = mark(checked)
+            )
+            .unwrap();
+            if self.ctx.options.enable_filtering {
+                write!(filters,r#"<div role="gridcell" aria-colindex="1" data-column="selectionRowHeaderCol" class="filter-cell ui-grid-selection-row-header{pin}"></div>"#).unwrap();
+            }
+        }
         let mut right = self
             .ctx
             .columns
@@ -95,7 +130,7 @@ impl DomGrid {
             .map(|c| escape(&c.name))
             .collect::<Vec<_>>();
         for (i, c) in self.ctx.columns.iter().enumerate() {
-            let index = i + 1;
+            let index = i + 1 + offset;
             if c.pinned_left {
                 write!(
                     rules,
@@ -194,6 +229,7 @@ impl DomGrid {
             );
         }
         Header {
+            checked,
             rules,
             headers,
             filters,
@@ -211,12 +247,29 @@ impl DomGrid {
             return String::new();
         }
         self.window = Some((start, end, before, after));
-        self.paint = false;
         let labels = &self.ctx.options.labels;
-        if self.header_html.is_none() {
-            self.header_html = Some(self.build_header());
+        let boxes = self.checkbox_width != 0;
+        // Scrolling changes the mounted rows, never the page selection.
+        // A grouped page can contain a million rows plus non-selectable items.
+        let checked = boxes
+            && if self.paint {
+                self.all_checked()
+            } else {
+                self.header_html
+                    .as_ref()
+                    .is_some_and(|header| header.checked)
+            };
+        self.paint = false;
+        let checkbox_pin = if boxes { self.checkbox_pin() } else { "" };
+        if self
+            .header_html
+            .as_ref()
+            .is_none_or(|h| h.checked != checked)
+        {
+            self.header_html = Some(self.build_header(checked));
         }
         let Header {
+            checked: _,
             rules,
             headers,
             filters,
@@ -299,8 +352,43 @@ impl DomGrid {
                     let key = escape(raw);
                     let selected = self.selected.contains(r);
                     let mut cells = String::new();
+                    let odd = if (start + offset) % 2 != 0 {
+                        " body-cell-odd"
+                    } else {
+                        ""
+                    };
+                    let selection = if selected {
+                        " ui-grid-row-selected"
+                    } else {
+                        ""
+                    };
+                    let row_focus = if self.row_focus == Some(*r) {
+                        " ui-grid-row-focused"
+                    } else {
+                        ""
+                    };
+                    let status = self.row_state.get(r).copied().unwrap_or("");
+                    if boxes {
+                        let focused =
+                            focus.is_some_and(|(row, col)| row == r && col == super::CHECKBOX);
+                        write!(
+                            cells,
+                            include_str!("../templates/checkbox.fmt"),
+                            state = format_args!(
+                                "{status}{odd}{selection}{row_focus}{}{}",
+                                checkbox_pin,
+                                if focused { " cell-focused" } else { "" }
+                            ),
+                            checked = selected,
+                            mark = mark(selected),
+                            focused = focused,
+                            tab = if focused || default_tab { 0 } else { -1 }
+                        )
+                        .unwrap();
+                        first_cell = false;
+                    }
                     for (i, c) in self.ctx.columns.iter().enumerate() {
-                        let index = i + 1;
+                        let index = i + 1 + usize::from(boxes);
                         let column = &names[i];
                         let mut controls = String::new();
                         if i == 0 {
@@ -346,15 +434,18 @@ impl DomGrid {
                         } else {
                             content.push_str(&value);
                         }
-                        let mut invalid = false;
+                        let mut messages = String::new();
                         if let (Some(registry), Some(checks)) = (&validators, &c.validators) {
                             for (name, arg) in checks {
                                 if !registry.run_validator(name, arg, v, v).unwrap_or(false) {
-                                    invalid = true;
+                                    if messages.is_empty() {
+                                        messages = escape(&labels.validate_error);
+                                    }
+                                    let message = escape(&registry.get_message(name, arg));
+                                    write!(messages, "\n{message}").unwrap();
                                     write!(
                                         content,
-                                        r#"<span role="alert">{}</span>"#,
-                                        escape(&registry.get_message(name, arg))
+                                        r#"<span class="sr-only" role="alert">{message}</span>"#
                                     )
                                     .unwrap();
                                 }
@@ -370,28 +461,22 @@ impl DomGrid {
                         write!(
                             cells,
                             include_str!("../templates/cell.fmt"),
+                            title = messages,
                             index = index,
                             column = column,
                             focused = focused,
                             tab = tab,
                             state = format_args!(
-                                "{}{}{}{}{}{}{}",
-                                self.row_state.get(r).copied().unwrap_or(""),
-                                if invalid { " ui-grid-cell-invalid" } else { "" },
+                                "{status}{odd}{selection}{row_focus}{}{}{}{}",
+                                if messages.is_empty() {
+                                    ""
+                                } else {
+                                    " ui-grid-cell-invalid"
+                                },
                                 if editing {
                                     " cell-editing"
                                 } else if self.ctx.options.enable_cell_edit && !projected {
                                     " is-editable"
-                                } else {
-                                    ""
-                                },
-                                if (start + offset) % 2 != 0 {
-                                    " body-cell-odd"
-                                } else {
-                                    ""
-                                },
-                                if selected {
-                                    " ui-grid-row-selected"
                                 } else {
                                     ""
                                 },
@@ -503,6 +588,7 @@ impl DomGrid {
         };
         format!(
             include_str!("../templates/frame.fmt"),
+            mode = if boxes { " checkbox-mode" } else { "" },
             request = request,
             target = target.map(|t| t.to_string()).unwrap_or_default(),
             rules = rules,
@@ -510,7 +596,7 @@ impl DomGrid {
             title = escape(self.ctx.options.title.as_deref().unwrap_or("Data grid")),
             count = count + 1 + usize::from(self.ctx.options.enable_filtering),
             filters = filters,
-            width = self.ctx.columns.len().max(1),
+            width = (self.ctx.columns.len() + usize::from(boxes)).max(1),
             headers = headers,
             rows = rows,
             footer = footer
