@@ -47,7 +47,15 @@ component!(
 );
 component!(
     row,
-    "rowState" | "select" | "selectRange" | "selectAll" | "tree" | "parent" | "detail" | "measure"
+    "rowState"
+        | "paint"
+        | "select"
+        | "selectRange"
+        | "selectAll"
+        | "tree"
+        | "parent"
+        | "detail"
+        | "measure"
 );
 component!(group, "collapse");
 component!(

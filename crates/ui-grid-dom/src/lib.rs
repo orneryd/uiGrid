@@ -57,6 +57,7 @@ pub struct DomGrid {
     suppressed: HashSet<String>,
     selected: HashSet<usize>,
     anchor: Option<usize>,
+    brush: Option<bool>,
     editing: Option<(usize, String)>,
     focus: Option<(usize, String)>,
     reveal: Option<usize>,
@@ -114,6 +115,7 @@ impl DomGrid {
             suppressed: Default::default(),
             selected: HashSet::new(),
             anchor: None,
+            brush: None,
             editing: None,
             focus: None,
             reveal: None,
@@ -347,6 +349,7 @@ impl DomGrid {
             "restore" => {
                 self.restore()?;
                 self.anchor = None;
+                self.brush = None;
                 self.editing = None;
             }
             "locale" => {
@@ -509,6 +512,7 @@ impl DomGrid {
                 self.row_state.clear();
                 self.selected.clear();
                 self.anchor = None;
+                self.brush = None;
                 self.editing = None;
                 self.focus = None;
                 self.reveal = None;
@@ -662,6 +666,7 @@ impl DomGrid {
                         }));
                 }
                 self.anchor = None;
+                self.brush = None;
                 rebuild = false;
             }
             "selectRange" => {
@@ -688,12 +693,17 @@ impl DomGrid {
                 self.anchor = Some(i);
                 rebuild = false;
             }
-            "select" => {
+            "select" | "paint" => {
                 let i = self.lookup(key)?;
                 if !field.is_empty() {
                     self.column(field)?;
                 }
-                let selected = if v.is_null() {
+                let selected = if op == "paint" {
+                    if flag(&v)? {
+                        self.brush = Some(!self.selected.contains(&i));
+                    }
+                    self.brush.ok_or("start a selection drag first")?
+                } else if v.is_null() {
                     !self.selected.contains(&i)
                 } else {
                     flag(&v)?
@@ -862,6 +872,7 @@ impl DomGrid {
                 | "edit"
                 | "measure"
                 | "select"
+                | "paint"
                 | "selectRange"
                 | "selectAll"
                 | "beginEdit"

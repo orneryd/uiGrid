@@ -471,3 +471,21 @@ fn import_preserves_numeric_order_and_rejects_malformed_typed_cells() {
     assert_eq!(indices(&mut g), [2, 3, 1, 0]);
     assert_eq!(g.csv(), "Score\n91\n13\n1\n0");
 }
+
+#[test]
+fn drag_paints_only_visited_rows_and_reverses_on_a_selected_start() {
+    let mut g = grid(6);
+    assert!(g.apply("paint", "0", "", json!(false)).is_err());
+    g.apply("select", "3", "", json!(true)).unwrap();
+    g.apply("paint", "0", "", json!(true)).unwrap();
+    for key in ["3", "2", "0", "2"] {
+        g.apply("paint", key, "", json!(false)).unwrap();
+    }
+    assert_eq!(g.selected, [0, 2, 3].into());
+    g.apply("paint", "2", "", json!(true)).unwrap();
+    g.apply("paint", "0", "", json!(false)).unwrap();
+    assert_eq!(g.selected, [3].into());
+    g.apply("selectAll", "", "", json!(false)).unwrap();
+    assert!(g.apply("paint", "1", "", json!(false)).is_err());
+    assert!(g.apply("paint", "1", "", Value::Null).is_err());
+}
