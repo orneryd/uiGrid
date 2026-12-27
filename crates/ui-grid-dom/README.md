@@ -63,3 +63,7 @@ The browser package supplies the shared UI Grid theme. Rust emits the header, fi
 Use `header("checkboxWidth", "", "", 30)` to add a leading checkbox column. Widths from 16 through 4096 are pixels. Zero removes the column. The reserved name `selectionRowHeaderCol` is never a data field while enabled. Bulk input and CSV keep their original column order. A data cell click moves focus, and the checkbox changes selection. Send `header("toggleAll", "", "", null)` for a header click or `row("checkKey", key, "selectionRowHeaderCol", null)` for a keyboard toggle. Use `row("select", key, "", true)` to select by key.
 
 Length validators use UTF-16 code units to match JavaScript string length. Invalid cells expose a localized title and an accessible alert. The standalone build enables only the regex features used by the filter language. Run `cargo test -p ui-grid-core --no-default-features --locked` and `cargo test -p ui-grid-dom --locked` separately to exercise this configuration outside workspace feature unification.
+
+### Hierarchies and details
+
+Grouping retains the first appearance of each label in the sorted page, including nested groups. A group disclosure changes only that group's path. Tree rows indent by 10 pixels per parent and groups indent by 20 pixels per level after an initial 10 pixels. For details, supply native content under `slot="expandable-row-KEY"`. With no assigned content, the frame shows the escaped name or row key. Pass the clicked column to `tree` or `detail` to focus that cell, or leave the column empty for a programmatic toggle.

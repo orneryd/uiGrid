@@ -99,6 +99,24 @@ impl DomGrid {
             write!(rules, " {}px", width(c)).unwrap();
         }
         rules.push('}');
+        for depth in 1..self.ctx.group_by_columns.len() {
+            write!(
+                rules,
+                ".group-row.group-depth-{depth}{{padding-inline-start:{}px}}",
+                10 + 20 * depth
+            )
+            .unwrap();
+        }
+        if !self.parents.is_empty() {
+            for depth in 1..=self.parents.len().min(128) {
+                write!(
+                    rules,
+                    ".tree-depth-{depth}>.cell-shell{{padding-inline-start:{}px}}",
+                    10 * depth
+                )
+                .unwrap();
+            }
+        }
         let mut headers = String::new();
         let mut filters = String::new();
         let mut left = self.checkbox_width;
@@ -304,7 +322,7 @@ impl DomGrid {
         for (offset, item) in self.items[start..end].iter().enumerate() {
             let position = start + offset + 2 + usize::from(self.ctx.options.enable_filtering);
             match item {
-                Item::Group(key, field, label, n, closed) => {
+                Item::Group(key, field, label, n, closed, depth) => {
                     let column = self
                         .ctx
                         .columns
@@ -322,6 +340,7 @@ impl DomGrid {
                     write!(
                         rows,
                         include_str!("../templates/group.fmt"),
+                        depth = depth,
                         key = escape(key),
                         position = position,
                         action = escape(&grid_group_disclosure_label(*closed, labels)),
@@ -335,7 +354,14 @@ impl DomGrid {
                     .unwrap();
                 }
                 Item::Detail(i) => {
-                    write!(rows,r#"<div class="line detail" data-detail="{0}" role="row" aria-rowindex="{position}"><div role="gridcell"><slot name="expandable-row-{0}"></slot></div></div>"#,escape(&self.keys[*i])).unwrap();
+                    let label = self
+                        .values
+                        .get("name")
+                        .and_then(|col| col.get(*i))
+                        .filter(|v| !v.is_null())
+                        .map(stringify_cell_value);
+                    let key = &self.keys[*i];
+                    write!(rows,r#"<div class="line detail expandable-row" part="expandable-row" data-detail="{0}" role="row" aria-rowindex="{position}"><div role="gridcell" aria-colindex="1" aria-colspan="{1}"><slot name="expandable-row-{0}"><p>{2}</p></slot></div></div>"#,escape(key),names.len()+usize::from(boxes),escape(label.as_deref().unwrap_or(key))).unwrap();
                 }
                 Item::Row(r) => {
                     let default_tab = focus.is_none() && first_cell;
@@ -352,6 +378,18 @@ impl DomGrid {
                     let key = escape(raw);
                     let selected = self.selected.contains(r);
                     let mut cells = String::new();
+                    let mut indent = String::new();
+                    if !self.parents.is_empty() {
+                        let mut node = r;
+                        let mut depth = 0;
+                        while let Some(parent) = self.parents.get(node) {
+                            depth += 1;
+                            node = parent;
+                        }
+                        if depth != 0 {
+                            write!(indent, " tree-depth-{depth}").unwrap();
+                        }
+                    }
                     let odd = if (start + offset) % 2 != 0 {
                         " body-cell-odd"
                     } else {
@@ -467,7 +505,8 @@ impl DomGrid {
                             focused = focused,
                             tab = tab,
                             state = format_args!(
-                                "{status}{odd}{selection}{row_focus}{}{}{}{}",
+                                "{status}{odd}{selection}{row_focus}{}{}{}{}{}",
+                                if i == 0 { indent.as_str() } else { "" },
                                 if messages.is_empty() {
                                     ""
                                 } else {

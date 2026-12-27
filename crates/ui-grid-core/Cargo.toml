@@ -13,6 +13,7 @@ default = ["regex/default"]
 
 [dependencies]
 anyhow.workspace = true
+indexmap = "2.15.0"
 # The DOM renderer only uses escaped text, wildcard patterns, Unicode
 # case folding, whitespace and digits. Other consumers keep full regex.
 regex = { workspace = true, features = ["std", "perf", "unicode-case", "unicode-perl"] }

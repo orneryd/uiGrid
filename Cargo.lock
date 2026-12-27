@@ -2646,6 +2646,7 @@ name = "ui-grid-core"
 version = "1.0.8"
 dependencies = [
  "anyhow",
+ "indexmap",
  "regex",
  "serde",
  "serde_json",

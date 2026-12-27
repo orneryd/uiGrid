@@ -15,5 +15,5 @@ ui-grid-wasm-filter,ui-grid-wasm-editor { display:block }
 .group-row { font:inherit }
 .before,.after { pointer-events:none }
 .group,.detail { display:flex; align-items:center; overflow:hidden; height:var(--ui-grid-row-height) }
-.detail { height:auto; min-height:var(--ui-grid-detail-height) }
+.detail { display:block; height:auto; min-height:var(--ui-grid-detail-height) }
 .detail [role=gridcell] { width:100%; white-space:normal }

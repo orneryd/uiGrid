@@ -32,7 +32,7 @@ const CHECKBOX: &str = "selectionRowHeaderCol";
 
 enum Item {
     Row(usize),
-    Group(String, String, String, usize, bool),
+    Group(String, String, String, usize, bool, usize),
     Detail(usize),
 }
 
@@ -586,7 +586,11 @@ impl DomGrid {
                 }
             }
             "tree" => {
-                self.lookup(key)?;
+                let row = self.lookup(key)?;
+                if !field.is_empty() {
+                    self.column(field)?;
+                    self.focus = Some((row, field.into()));
+                }
                 let next = !self.expanded(key);
                 if self.filtering() {
                     self.transient.insert(key.into(), next);
@@ -642,9 +646,13 @@ impl DomGrid {
             }
             "collapse" | "detail" => {
                 if op == "detail" {
-                    self.lookup(key)?;
+                    let row = self.lookup(key)?;
                     if !self.details {
                         return Err("details disabled");
+                    }
+                    if !field.is_empty() {
+                        self.column(field)?;
+                        self.focus = Some((row, field.into()));
                     }
                 }
                 let map = if op == "detail" {

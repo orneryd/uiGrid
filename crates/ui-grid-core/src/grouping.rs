@@ -1,3 +1,4 @@
+use indexmap::IndexMap;
 use std::collections::BTreeMap;
 
 use crate::{
@@ -48,7 +49,9 @@ fn build_grouped_items(
     }
 
     let current_field = &group_by[0];
-    let mut groups: BTreeMap<String, Vec<GridRow>> = BTreeMap::new();
+    // Preserve first occurrence in the sorted page, including at nested
+    // levels, just as the standard grid's Map does.
+    let mut groups: IndexMap<String, Vec<GridRow>> = IndexMap::new();
 
     for row in rows {
         let value = stringify_cell_value(

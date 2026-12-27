@@ -186,7 +186,9 @@ impl DomGrid {
             .into_iter()
             .map(|item| match item {
                 DisplayItem::Row(item) => Item::Row(item.row.index),
-                DisplayItem::Group(g) => Item::Group(g.id, g.field, g.label, g.count, g.collapsed),
+                DisplayItem::Group(g) => {
+                    Item::Group(g.id, g.field, g.label, g.count, g.collapsed, g.depth)
+                }
                 DisplayItem::Expandable(e) => Item::Detail(e.row.index),
             })
             .collect();

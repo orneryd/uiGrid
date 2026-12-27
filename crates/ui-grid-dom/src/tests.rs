@@ -30,9 +30,10 @@ fn group_collapse_round_trips_and_projection_uses_page_indices() {
     g.apply("sort", "", "score", json!("desc")).unwrap();
     let first = g.draw();
     assert!(first.contains(r#"data-row="3" data-row-index="0""#));
-    let Item::Group(key, ..) = &g.items[6] else {
+    let Item::Group(key, ..) = &g.items[0] else {
         panic!("expected a group");
     };
+    assert_eq!(key, "score:3");
     let key = key.clone();
     g.apply("collapse", &key, "", Value::Null).unwrap();
     let collapsed = g.draw();
@@ -192,6 +193,9 @@ fn tree_reveal_is_transient_and_invalid_links_are_atomic() {
     assert_eq!(indices(&mut g), vec![0]);
     g.apply("filter", "", "score", json!("2")).unwrap();
     assert_eq!(indices(&mut g), vec![0, 1, 2]);
+    let html = g.draw();
+    assert!(html.contains("tree-depth-1"));
+    assert!(html.contains("tree-depth-2"));
     g.apply("tree", "1", "", Value::Null).unwrap();
     assert_eq!(indices(&mut g), vec![0, 1]);
     g.apply("filter", "", "score", json!("")).unwrap();
@@ -526,4 +530,43 @@ fn checkbox_column_reserves_its_name_only_when_enabled() {
     g.apply("column", "", super::CHECKBOX, json!("Real"))
         .unwrap();
     assert!(g.apply("checkboxWidth", "", "", json!(34)).is_err());
+}
+
+#[test]
+fn nested_groups_follow_first_occurrence_in_sorted_input() {
+    let mut g = grid(4);
+    g.apply("column", "", "team", json!("Team")).unwrap();
+    for (key, team) in [("0", "A"), ("1", "Z"), ("2", "A"), ("3", "Z")] {
+        g.apply("cell", key, "team", json!(team)).unwrap();
+    }
+    g.apply("sort", "", "score", json!("desc")).unwrap();
+    for name in ["team", "score"] {
+        g.apply("group", "", name, Value::Null).unwrap();
+    }
+    assert_eq!(indices(&mut g), vec![3, 1, 2, 0]);
+    assert_eq!(
+        g.draw()
+            .matches("class=\"group-row group-depth-1\"")
+            .count(),
+        4
+    );
+    g.apply("collapse", "team:Z|score:3", "", Value::Null)
+        .unwrap();
+    assert_eq!(indices(&mut g), vec![1, 2, 0]);
+}
+
+#[test]
+fn detail_fallback_uses_escaped_name_then_key_and_preserves_the_slot() {
+    let mut g = grid(2);
+    g.apply("column", "", "name", json!("Name")).unwrap();
+    g.apply("cell", "0", "name", json!("<Alice>")).unwrap();
+    g.apply("details", "", "", json!(true)).unwrap();
+    for key in ["0", "1"] {
+        g.apply("detail", key, "score", Value::Null).unwrap();
+    }
+    let html = g.draw();
+    assert!(html.contains(r#"<slot name="expandable-row-0"><p>&lt;Alice&gt;</p></slot>"#));
+    assert!(html.contains(r#"<slot name="expandable-row-1"><p>1</p></slot>"#));
+    assert!(html.contains(r#"aria-colspan="2""#));
+    assert_eq!(g.focus, Some((1, "score".into())));
 }
