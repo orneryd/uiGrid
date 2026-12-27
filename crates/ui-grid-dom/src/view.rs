@@ -123,6 +123,17 @@ impl DomGrid {
         if !self.structured() {
             self.page_positions.clear();
             self.flat_view();
+            // Vanilla reconciles selection with the filtered page, before windowing.
+            if !self.selected.is_empty() && self.items.len() != self.keys.len() {
+                self.selected = self
+                    .items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Item::Row(i) if self.selected.contains(i) => Some(*i),
+                        _ => None,
+                    })
+                    .collect();
+            }
             return;
         }
         let mut rows = (0..self.keys.len())
@@ -158,6 +169,14 @@ impl DomGrid {
             self.total,
             self.ctx.page_size,
         );
+        if !self.selected.is_empty() {
+            self.selected = result
+                .visible_rows
+                .iter()
+                .map(|row| row.index)
+                .filter(|i| self.selected.contains(i))
+                .collect();
+        }
         self.page_positions.resize(self.keys.len(), 0);
         for (position, row) in result.visible_rows.iter().enumerate() {
             self.page_positions[row.index] = position;
@@ -167,7 +186,9 @@ impl DomGrid {
             .into_iter()
             .map(|item| match item {
                 DisplayItem::Row(item) => Item::Row(item.row.index),
-                DisplayItem::Group(g) => Item::Group(g.id, g.label, g.count, g.collapsed),
+                DisplayItem::Group(g) => {
+                    Item::Group(g.id, g.field, g.label, g.count, g.collapsed, g.depth)
+                }
                 DisplayItem::Expandable(e) => Item::Detail(e.row.index),
             })
             .collect();
@@ -246,7 +267,12 @@ impl DomGrid {
         arrow: &str,
     ) -> Result<(), &'static str> {
         let i = self.lookup(key)?;
-        let col = self.column(field)?;
+        let offset = usize::from(self.checkbox_width != 0);
+        let col = if offset != 0 && field == super::CHECKBOX {
+            0
+        } else {
+            self.column(field)? + offset
+        };
         self.refresh();
         let matches_row = |item: &Item| matches!(item,Item::Row(r) if *r==i);
         let position = self
@@ -262,7 +288,7 @@ impl DomGrid {
         let Some(position) = position else {
             return Ok(());
         };
-        let last = self.ctx.columns.len() - 1;
+        let last = self.ctx.columns.len() + offset - 1;
         let page = (self.height / self.ctx.row_size).max(1);
         let (cursor, step, dest) = match arrow {
             "Home" => (position, 0, 0),
@@ -289,7 +315,12 @@ impl DomGrid {
         let mut cursor = cursor;
         while let Some(item) = self.items.get(cursor) {
             if let Item::Row(r) = item {
-                self.focus = Some((*r, self.ctx.columns[dest].name.clone()));
+                let field = if dest < offset {
+                    super::CHECKBOX
+                } else {
+                    &self.ctx.columns[dest - offset].name
+                };
+                self.focus = Some((*r, field.into()));
                 self.reveal = Some(cursor);
                 break;
             }

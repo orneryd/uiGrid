@@ -1,1 +1,1 @@
-<ui-grid-wasm-row role="row" part="row" class="line" data-key="row-{key}" data-row="{key}" data-row-index="{page_index}" aria-selected="{selected}" aria-rowindex="{position}">{cells}</ui-grid-wasm-row>
+<ui-grid-wasm-row role="row" part="row" class="line ui-grid-data-row" data-key="row-{key}" data-row="{key}" data-row-index="{page_index}" aria-selected="{selected}" aria-rowindex="{position}">{cells}</ui-grid-wasm-row>

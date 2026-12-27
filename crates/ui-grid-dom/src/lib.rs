@@ -1,4 +1,5 @@
 mod components;
+mod data;
 mod render;
 mod state;
 #[cfg(test)]
@@ -10,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use ui_grid_core::{
     constants::SortDirection,
     edit::parse_grid_edited_value,
-    export::export_csv_rows,
+    models::GridInfiniteScrollState,
     models::{
         BuildGridPipelineContext, GridColumnDef, GridColumnType, GridOptions, GridRow, SortState,
     },
@@ -27,9 +28,11 @@ extern "C" {
     pub type Scalar;
 }
 
+const CHECKBOX: &str = "selectionRowHeaderCol";
+
 enum Item {
     Row(usize),
-    Group(String, String, usize, bool),
+    Group(String, String, String, usize, bool, usize),
     Detail(usize),
 }
 
@@ -46,7 +49,20 @@ pub struct DomGrid {
     measured: HashMap<usize, usize>,
     offsets: Vec<usize>,
     layout_dirty: bool,
+    column_order: Vec<String>,
+    row_state: HashMap<usize, &'static str>,
+    infinite: GridInfiniteScrollState,
+    threshold: usize,
+    scrolled: bool,
+    export_selected: bool,
+    separator: Option<String>,
+    suppressed: HashSet<String>,
+    checkbox_width: usize,
+    row_focus: Option<usize>,
     selected: HashSet<usize>,
+    anchor: Option<usize>,
+    brush: Option<bool>,
+    editing: Option<(usize, String)>,
     focus: Option<(usize, String)>,
     reveal: Option<usize>,
     resize: Option<(String, f64, Option<String>)>,
@@ -93,7 +109,20 @@ impl DomGrid {
             values: Default::default(),
             pending: Vec::new(),
             parents: HashMap::new(),
+            column_order: Vec::new(),
+            row_state: HashMap::new(),
+            infinite: Default::default(),
+            threshold: 20,
+            scrolled: false,
+            export_selected: false,
+            separator: None,
+            suppressed: Default::default(),
+            checkbox_width: 0,
+            row_focus: None,
             selected: HashSet::new(),
+            anchor: None,
+            brush: None,
+            editing: None,
             focus: None,
             reveal: None,
             resize: None,
@@ -141,23 +170,16 @@ impl DomGrid {
         if !top.is_finite() || !height.is_finite() || height < 0.0 {
             return Err("invalid viewport".into());
         }
-        self.scroll = top.clamp(0., u32::MAX as f64) as usize;
+        let next = top.clamp(0., u32::MAX as f64) as usize;
+        self.scrolled = next != self.scroll;
+        self.scroll = next;
         self.height = (height as usize).clamp(1, 100_000);
         Ok(self.draw())
     }
 
     #[wasm_bindgen(js_name=exportCsv)]
     pub fn export_csv(&mut self) -> String {
-        self.refresh();
-        let rows = self
-            .items
-            .iter()
-            .filter_map(|item| match item {
-                Item::Row(i) => Some(self.materialize_row(*i)),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        export_csv_rows(&self.ctx.columns, &rows)
+        self.csv()
     }
 }
 
@@ -219,6 +241,18 @@ impl DomGrid {
     fn lookup(&self, key: &str) -> Result<usize, &'static str> {
         self.keys.get_index_of(key).ok_or("unknown row")
     }
+    fn all_checked(&self) -> bool {
+        if self.selected.is_empty() {
+            return false;
+        }
+        if !self.structured() {
+            return self.selected.len() == self.items.len();
+        }
+        self.items
+            .iter()
+            .all(|item| !matches!(item,Item::Row(i) if !self.selected.contains(i)))
+    }
+
     fn pages(&self) -> usize {
         get_total_pages_value(&self.ctx.options, self.total, self.ctx.page_size)
     }
@@ -275,6 +309,37 @@ impl DomGrid {
         }
         let mut rebuild = true;
         match op {
+            "csvSelected" => {
+                self.export_selected = flag(&v)?;
+                return Ok(());
+            }
+            "csvSeparator" => {
+                let separator = text(&v)?;
+                if separator.chars().count() != 1 || separator.contains(['"', '\r', '\n']) {
+                    return Err("expected one CSV separator");
+                }
+                self.separator = Some(separator.to_owned());
+                return Ok(());
+            }
+            "csvSuppress" => {
+                self.column(field)?;
+                if flag(&v)? {
+                    self.suppressed.insert(field.into());
+                } else {
+                    self.suppressed.remove(field);
+                }
+                return Ok(());
+            }
+            "importCsv" => self.import_csv(field, text(&v)?)?,
+            "infiniteUp" | "infiniteDown" | "loadThreshold" | "dataLoaded" => {
+                match op {
+                    "infiniteUp" => self.infinite.scroll_up = flag(&v)?,
+                    "infiniteDown" => self.infinite.scroll_down = flag(&v)?,
+                    "loadThreshold" => self.threshold = number(&v, 1_000_000)?,
+                    _ => self.infinite.data_loading = false,
+                }
+                return Ok(());
+            }
             "cancelRow" => {
                 self.pending.clear();
                 return Ok(());
@@ -299,7 +364,12 @@ impl DomGrid {
                 self.save();
                 return Ok(());
             }
-            "restore" => self.restore()?,
+            "restore" => {
+                self.restore()?;
+                self.anchor = None;
+                self.brush = None;
+                self.editing = None;
+            }
             "locale" => {
                 use ui_grid_core::i18n::{create_grid_i18n_service, get_grid_i18n_labels};
                 self.ctx.options.labels =
@@ -331,7 +401,7 @@ impl DomGrid {
                 if !self.pending.is_empty() {
                     return Err("finish the pending row first");
                 }
-                if !valid(field) {
+                if !valid(field) || (self.checkbox_width != 0 && field == CHECKBOX) {
                     return Err("invalid column");
                 }
                 let label = text(&v)?.to_owned();
@@ -339,11 +409,15 @@ impl DomGrid {
                     self.ctx.columns[i].display_name = Some(label);
                 } else {
                     self.values.insert(field.into(), Vec::new());
+                    self.column_order.push(field.into());
                     self.ctx.columns.push(GridColumnDef {
                         name: field.into(),
                         display_name: Some(label),
                         ..Default::default()
                     });
+                    if self.ctx.columns.iter().any(|c| c.pinned_right) {
+                        self.apply_order();
+                    }
                 }
             }
             "type" => {
@@ -355,6 +429,27 @@ impl DomGrid {
                     "string" => GridColumnType::String,
                     _ => return Err("unsupported type"),
                 };
+            }
+            "beginEdit" | "cancelEdit" => {
+                let i = self.lookup(key)?;
+                self.column(field)?;
+                if op == "beginEdit" {
+                    if !self.ctx.options.enable_cell_edit
+                        || self.templates.contains(field)
+                        || self.projected.contains(field)
+                    {
+                        return Err("editing disabled");
+                    }
+                    self.editing = Some((i, field.into()));
+                    self.focus = self.editing.clone();
+                } else if self
+                    .editing
+                    .as_ref()
+                    .is_some_and(|(r, c)| *r == i && c == field)
+                {
+                    self.editing = None;
+                }
+                rebuild = false;
             }
             "cell" | "edit" => {
                 let col = self.column(field)?;
@@ -378,10 +473,23 @@ impl DomGrid {
                     Some(i) => (i, false),
                     None => self.keys.insert_full(key.to_owned()),
                 };
+                if op == "edit"
+                    && self
+                        .editing
+                        .as_ref()
+                        .is_some_and(|(r, c)| *r == i && c == field)
+                {
+                    self.editing = None;
+                    self.row_html.remove(&i);
+                    self.paint = true;
+                }
                 let values = self.values.get_mut(field).unwrap();
                 if values.get(i) == Some(&value) {
                     self.paint |= op == "edit";
                     return Ok(());
+                }
+                if op == "edit" {
+                    self.row_state.insert(i, " ui-grid-row-dirty");
                 }
                 if i >= values.len() {
                     values.resize(i, Value::Null);
@@ -418,7 +526,13 @@ impl DomGrid {
                     values.clear();
                 }
                 self.keys.clear();
+                self.infinite.data_loading = false;
+                self.row_state.clear();
                 self.selected.clear();
+                self.anchor = None;
+                self.brush = None;
+                self.editing = None;
+                self.row_focus = None;
                 self.focus = None;
                 self.reveal = None;
                 self.parents.clear();
@@ -472,7 +586,11 @@ impl DomGrid {
                 }
             }
             "tree" => {
-                self.lookup(key)?;
+                let row = self.lookup(key)?;
+                if !field.is_empty() {
+                    self.column(field)?;
+                    self.focus = Some((row, field.into()));
+                }
                 let next = !self.expanded(key);
                 if self.filtering() {
                     self.transient.insert(key.into(), next);
@@ -504,12 +622,16 @@ impl DomGrid {
                     },
                     _ => return Err("invalid sort direction"),
                 };
+                self.focus = None;
                 self.ctx.sort_state = SortState {
                     column_name: (direction != SortDirection::None).then(|| field.into()),
                     direction,
                 };
             }
             "group" => {
+                if !self.ctx.options.enable_grouping {
+                    return Err("grouping disabled");
+                }
                 self.column(field)?;
                 if !self.parents.is_empty() {
                     return Err("tree and grouping are mutually exclusive");
@@ -524,9 +646,13 @@ impl DomGrid {
             }
             "collapse" | "detail" => {
                 if op == "detail" {
-                    self.lookup(key)?;
+                    let row = self.lookup(key)?;
                     if !self.details {
                         return Err("details disabled");
+                    }
+                    if !field.is_empty() {
+                        self.column(field)?;
+                        self.focus = Some((row, field.into()));
                     }
                 }
                 let map = if op == "detail" {
@@ -542,19 +668,119 @@ impl DomGrid {
                 self.navigate(key, field, text(&v)?)?;
                 rebuild = false;
             }
-            "select" => {
+            "rowState" => {
                 let i = self.lookup(key)?;
-                if !field.is_empty() {
+                match text(&v)? {
+                    "clean" => self.row_state.remove(&i),
+                    "dirty" => self.row_state.insert(i, " ui-grid-row-dirty"),
+                    "saving" => self.row_state.insert(i, " ui-grid-row-saving"),
+                    "error" => self.row_state.insert(i, " ui-grid-row-error"),
+                    _ => return Err("invalid row state"),
+                };
+                self.row_html.remove(&i);
+                self.paint = true;
+                return Ok(());
+            }
+            "checkboxWidth" => {
+                let width = number(&v, 4096)?;
+                if width != 0 && (width < 16 || self.values.contains_key(CHECKBOX)) {
+                    return Err("invalid checkbox column");
+                }
+                if width == 0 {
+                    self.row_focus = None;
+                    if self.focus.as_ref().is_some_and(|(_, col)| col == CHECKBOX) {
+                        self.focus = None;
+                    }
+                }
+                self.checkbox_width = width;
+                rebuild = false;
+            }
+            "selectAll" | "toggleAll" => {
+                self.refresh();
+                let select = if op == "toggleAll" {
+                    self.focus = None;
+                    !self.all_checked()
+                } else {
+                    flag(&v)?
+                };
+                self.selected.clear();
+                if select {
+                    self.selected
+                        .extend(self.items.iter().filter_map(|item| match item {
+                            Item::Row(i) => Some(*i),
+                            _ => None,
+                        }));
+                }
+                self.anchor = None;
+                self.brush = None;
+                rebuild = false;
+            }
+            "selectRange" | "select"
+                if self.checkbox_width != 0
+                    && !field.is_empty()
+                    && field != CHECKBOX
+                    && v.is_null() =>
+            {
+                let i = self.lookup(key)?;
+                self.column(field)?;
+                self.row_focus = Some(i);
+                self.focus = Some((i, field.into()));
+                rebuild = false;
+            }
+            "selectRange" => {
+                let i = self.lookup(key)?;
+                let checkbox = self.checkbox_width != 0 && field == CHECKBOX;
+                if !checkbox && !field.is_empty() {
                     self.column(field)?;
                 }
-                let selected = if v.is_null() {
+                self.refresh();
+                let position = |idx| {
+                    self.items
+                        .iter()
+                        .position(|item| matches!(item, Item::Row(r) if *r == idx))
+                };
+                let end = position(i).ok_or("row outside page")?;
+                let start = self.anchor.and_then(position).unwrap_or(end);
+                for item in &self.items[start.min(end)..=start.max(end)] {
+                    if let Item::Row(r) = item {
+                        self.selected.insert(*r);
+                    }
+                }
+                if checkbox {
+                    self.row_focus = Some(i);
+                }
+                if !field.is_empty() {
+                    self.focus = Some((i, field.into()));
+                }
+                self.anchor = Some(i);
+                rebuild = false;
+            }
+            "select" | "paint" | "checkKey" => {
+                let i = self.lookup(key)?;
+                let checkbox = self.checkbox_width != 0 && field == CHECKBOX;
+                if !checkbox && !field.is_empty() {
+                    self.column(field)?;
+                }
+                if op == "checkKey" && !checkbox {
+                    return Err("expected checkbox");
+                }
+                let selected = if op == "paint" {
+                    if flag(&v)? {
+                        self.brush = Some(!self.selected.contains(&i));
+                    }
+                    self.brush.ok_or("start a selection drag first")?
+                } else if v.is_null() {
                     !self.selected.contains(&i)
                 } else {
                     flag(&v)?
                 };
+                if checkbox && op != "checkKey" {
+                    self.row_focus = Some(i);
+                }
                 if !field.is_empty() {
                     self.focus = Some((i, field.into()));
                 }
+                self.anchor = Some(i);
                 if selected {
                     self.selected.insert(i);
                 } else {
@@ -572,7 +798,7 @@ impl DomGrid {
             "previous" => self.ctx.current_page = self.ctx.current_page.saturating_sub(1).max(1),
             "next" => self.ctx.current_page = self.ctx.current_page.saturating_add(1),
             "template" => {
-                if !valid(field) {
+                if !valid(field) || (self.checkbox_width != 0 && field == CHECKBOX) {
                     return Err("invalid template field");
                 }
                 if flag(&v)? {
@@ -625,19 +851,42 @@ impl DomGrid {
                 }
                 self.ctx.columns[i].pinned_left = side == "left";
                 self.ctx.columns[i].pinned_right = side == "right";
-                self.ctx
-                    .columns
-                    .sort_by_key(|c| (!c.pinned_left, c.pinned_right));
+                self.apply_order();
                 rebuild = false;
             }
-            "move" => {
+            "moving" => {
+                self.ctx.options.enable_column_moving = flag(&v)?;
+                rebuild = false;
+            }
+            "pinning" => {
+                self.ctx.options.enable_pinning = flag(&v)?;
+                rebuild = false;
+            }
+            "move" | "drop" => {
                 let i = self.column(field)?;
-                let to = number(&v, self.ctx.columns.len() - 1)?;
-                let c = self.ctx.columns.remove(i);
-                self.ctx.columns.insert(to, c);
-                self.ctx
-                    .columns
-                    .sort_by_key(|c| (!c.pinned_left, c.pinned_right));
+                let to = if op == "drop" {
+                    if !self.ctx.options.enable_column_moving {
+                        return Err("moving disabled");
+                    }
+                    self.column(text(&v)?)?
+                } else {
+                    number(&v, self.ctx.columns.len() - 1)?
+                };
+                let name = &self.ctx.columns[i].name;
+                let pos = self
+                    .column_order
+                    .iter()
+                    .position(|n| n == name)
+                    .ok_or("unknown source")?;
+                let target = &self.ctx.columns[to].name;
+                let dest = self
+                    .column_order
+                    .iter()
+                    .position(|n| n == target)
+                    .ok_or("unknown target")?;
+                let moved = self.column_order.remove(pos);
+                self.column_order.insert(dest, moved);
+                self.apply_order();
                 rebuild = false;
             }
             "title" => {
@@ -666,7 +915,17 @@ impl DomGrid {
             }
             "editable" => {
                 self.ctx.options.enable_cell_edit = flag(&v)?;
+                if !self.ctx.options.enable_cell_edit {
+                    self.editing = None;
+                }
                 rebuild = false;
+            }
+            "grouping" => {
+                self.ctx.options.enable_grouping = flag(&v)?;
+                if !self.ctx.options.enable_grouping {
+                    self.ctx.group_by_columns.clear();
+                    self.ctx.collapsed_groups.clear();
+                }
             }
             "filtering" => {
                 self.ctx.options.enable_filtering = flag(&v)?;
@@ -682,6 +941,12 @@ impl DomGrid {
                 | "edit"
                 | "measure"
                 | "select"
+                | "paint"
+                | "checkKey"
+                | "selectRange"
+                | "selectAll"
+                | "beginEdit"
+                | "cancelEdit"
                 | "navigate"
                 | "tree"
                 | "detail"
@@ -698,6 +963,21 @@ impl DomGrid {
         self.dirty |= rebuild;
         self.paint = true;
         Ok(())
+    }
+    // Pinning temporarily partitions the user's chosen order. Keep data
+    // ingestion order in values independent of both pinning and dragging.
+    fn apply_order(&mut self) {
+        let order = &self.column_order;
+        self.ctx.columns.sort_by_cached_key(|c| {
+            (
+                !c.pinned_left,
+                c.pinned_right,
+                order
+                    .iter()
+                    .position(|name| name == &c.name)
+                    .unwrap_or(usize::MAX),
+            )
+        });
     }
     fn direction(&self, field: &str) -> SortDirection {
         if self.ctx.sort_state.column_name.as_deref() == Some(field) {

@@ -8,9 +8,15 @@ rust-version.workspace = true
 authors.workspace = true
 description = "Rust engine for ui-grid"
 
+[features]
+default = ["regex/default"]
+
 [dependencies]
 anyhow.workspace = true
-regex.workspace = true
+indexmap = "2.15.0"
+# The DOM renderer only uses escaped text, wildcard patterns, Unicode
+# case folding, whitespace and digits. Other consumers keep full regex.
+regex = { workspace = true, features = ["std", "perf", "unicode-case", "unicode-perl"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

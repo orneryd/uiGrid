@@ -14,6 +14,6 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 indexmap = "2.15.0"
 serde_json.workspace = true
-ui-grid-core = { path = "../ui-grid-core" }
+ui-grid-core = { path = "../ui-grid-core", default-features = false }
 ui-grid-virtualization = { path = "../ui-grid-virtualization" }
 wasm-bindgen.workspace = true

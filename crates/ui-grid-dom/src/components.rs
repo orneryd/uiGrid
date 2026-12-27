@@ -19,9 +19,14 @@ macro_rules! component {
 
 component!(
     header,
-    "sort"
+    "checkboxWidth"
+        | "toggleAll"
+        | "sort"
         | "group"
         | "move"
+        | "drop"
+        | "moving"
+        | "pinning"
         | "pin"
         | "width"
         | "resizing"
@@ -38,12 +43,35 @@ component!(
 );
 component!(filter, "filter");
 component!(cell, "cell" | "select" | "navigate");
-component!(editor, "edit" | "required" | "minLength" | "maxLength");
-component!(row, "select" | "tree" | "parent" | "detail" | "measure");
+component!(
+    editor,
+    "beginEdit" | "cancelEdit" | "edit" | "required" | "minLength" | "maxLength"
+);
+component!(
+    row,
+    "checkKey"
+        | "rowState"
+        | "paint"
+        | "select"
+        | "selectRange"
+        | "selectAll"
+        | "tree"
+        | "parent"
+        | "detail"
+        | "measure"
+);
 component!(group, "collapse");
 component!(
     pager,
-    "page" | "pageSize" | "previous" | "next" | "externalTotal"
+    "infiniteUp"
+        | "infiniteDown"
+        | "loadThreshold"
+        | "dataLoaded"
+        | "page"
+        | "pageSize"
+        | "previous"
+        | "next"
+        | "externalTotal"
 );
 component!(template, "slot" | "template");
 
