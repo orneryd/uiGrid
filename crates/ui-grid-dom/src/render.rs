@@ -1,13 +1,23 @@
 use super::{DomGrid, Item};
 use std::fmt::Write;
 use ui_grid_core::{
+    constants::SortDirection,
     export::header_label,
+    pagination::{get_first_row_index_value, get_last_row_index_value},
     utils::stringify_cell_value,
     viewmodel::{
         grid_expand_toggle_label, grid_group_disclosure_label, grid_grouping_button_label,
-        grid_sort_aria_sort, grid_tree_toggle_label,
+        grid_sort_aria_sort, grid_sort_button_label, grid_tree_toggle_label,
     },
 };
+
+fn disclosure(open: bool) -> &'static str {
+    if open {
+        "M7 10l5 5 5-5z"
+    } else {
+        "M10 7l5 5-5 5z"
+    }
+}
 
 fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -33,9 +43,23 @@ pub(super) fn width(c: &ui_grid_core::models::GridColumnDef) -> usize {
 pub(super) struct Header {
     rules: String,
     headers: String,
+    filters: String,
     names: Vec<String>,
 }
 impl DomGrid {
+    fn pinned_class(&self, i: usize) -> &'static str {
+        let cols = &self.ctx.columns;
+        if cols[i].pinned_left && !cols.get(i + 1).is_some_and(|c| c.pinned_left) {
+            " is-pinned is-pinned-left-last"
+        } else if cols[i].pinned_right && (i == 0 || !cols[i - 1].pinned_right) {
+            " is-pinned is-pinned-right-first"
+        } else if cols[i].pinned_left || cols[i].pinned_right {
+            " is-pinned"
+        } else {
+            ""
+        }
+    }
+
     fn build_header(&self) -> Header {
         let labels = &self.ctx.options.labels;
         let size = self.ctx.row_size;
@@ -45,7 +69,7 @@ impl DomGrid {
             rules,
             concat!(
                 ":host{{--ui-grid-row-height:{}px;--ui-grid-detail-height:{}px}}",
-                ".line{{grid-template-columns:"
+                ".line,.line.ui-grid-data-row{{grid-template-columns:"
             ),
             size, detail_height
         )
@@ -55,6 +79,7 @@ impl DomGrid {
         }
         rules.push('}');
         let mut headers = String::new();
+        let mut filters = String::new();
         let mut left = 0;
         let mut right = self
             .ctx
@@ -74,7 +99,7 @@ impl DomGrid {
             if c.pinned_left {
                 write!(
                     rules,
-                    ".c{index}{{position:sticky;left:{left}px;z-index:1}}"
+                    ".line .c{index}{{position:sticky;left:{left}px;z-index:1}}"
                 )
                 .unwrap();
                 left += width(c);
@@ -83,18 +108,38 @@ impl DomGrid {
                 right -= width(c);
                 write!(
                     rules,
-                    ".c{index}{{position:sticky;right:{right}px;z-index:1}}"
+                    ".line .c{index}{{position:sticky;right:{right}px;z-index:1}}"
                 )
                 .unwrap();
             }
             let label = escape(&header_label(c));
             let mut tools = String::new();
             if self.resizable(&c.name) {
-                write!(tools,r#"<span class="resizer" part="resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="{label}" aria-valuemin="88" aria-valuemax="10000" aria-valuenow="{}"></span>"#,width(c)).unwrap();
+                write!(tools,r#"<span class="column-resizer resizer" part="resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="{label}" aria-valuemin="88" aria-valuemax="10000" aria-valuenow="{}"></span>"#,width(c)).unwrap();
             }
-            if self.parents.is_empty() {
+            if self.ctx.options.enable_grouping && self.parents.is_empty() {
                 let grouped = self.ctx.group_by_columns.contains(&c.name);
-                write!(tools,r#"<button type="button" data-action="group" aria-pressed="{grouped}" aria-label="{} {label}">&#8801;</button>"#,escape(&grid_grouping_button_label(grouped,labels))).unwrap();
+                let active = if grouped { " chip-action-active" } else { "" };
+                write!(tools,r#"<button class="chip-action{active}" type="button" data-action="group" aria-pressed="{grouped}" aria-label="{}"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h8v4H4V6Zm0 8h8v4H4v-4Zm10-8h6v4h-6V6Zm0 8h6v4h-6v-4Z"></path></svg></button>"#,escape(&grid_grouping_button_label(grouped,labels))).unwrap();
+            }
+            let pin = self.pinned_class(i);
+            if self.ctx.options.enable_pinning {
+                let pinned = !pin.is_empty();
+                write!(
+                    tools,
+                    include_str!("../templates/pin.fmt"),
+                    active = if pinned { " chip-action-active" } else { "" },
+                    action = if pinned { "unpin" } else { "pin-trigger" },
+                    popup = if pinned { "false" } else { "menu" },
+                    label = escape(if pinned {
+                        &labels.unpin
+                    } else {
+                        &labels.pin_column
+                    }),
+                    left = escape(&labels.pin_left),
+                    right = escape(&labels.pin_right),
+                )
+                .unwrap();
             }
             if self.ctx.options.enable_filtering {
                 let term = self
@@ -104,14 +149,18 @@ impl DomGrid {
                     .map(String::as_str)
                     .unwrap_or("");
                 write!(
-                    tools,
+                    filters,
                     include_str!("../templates/filter.fmt"),
+                    index = index,
+                    pin = pin,
+                    placeholder = escape(&labels.filter_placeholder),
                     column = names[i],
-                    label = format_args!("{} {label}", escape(&labels.filter_column)),
+                    label = format_args!("{} {label}", escape(&labels.filter_placeholder)),
                     term = escape(term)
                 )
                 .unwrap();
             }
+            let direction = self.direction(&c.name);
             write!(
                 headers,
                 include_str!("../templates/header.fmt"),
@@ -119,13 +168,35 @@ impl DomGrid {
                 column = names[i],
                 label = label,
                 tools = tools,
-                order = grid_sort_aria_sort(self.direction(&c.name))
+                order = grid_sort_aria_sort(direction),
+                moving = self.ctx.options.enable_column_moving,
+                active = format_args!(
+                    "{}{}",
+                    pin,
+                    if direction == SortDirection::None {
+                        ""
+                    } else {
+                        " is-active"
+                    }
+                ),
+                sort = escape(&grid_sort_button_label(direction, labels)),
+                path = match direction {
+                    SortDirection::None => "M7 6h10v2H7V6Zm0 5h7v2H7v-2Zm0 5h4v2H7v-2Z",
+                    SortDirection::Asc => "M12 5l-6 6h4v8h4v-8h4z",
+                    SortDirection::Desc => "M12 19l6-6h-4V5h-4v8H6z",
+                }
             )
             .unwrap();
+        }
+        if self.ctx.options.enable_filtering {
+            filters = format!(
+                r#"<div class="line filter-grid" role="row" aria-rowindex="2">{filters}</div>"#
+            );
         }
         Header {
             rules,
             headers,
+            filters,
             names,
         }
     }
@@ -147,6 +218,7 @@ impl DomGrid {
         let Header {
             rules,
             headers,
+            filters,
             names,
         } = self.header_html.as_ref().unwrap();
         let validators = self
@@ -159,8 +231,8 @@ impl DomGrid {
         if count == 0 {
             write!(
                 rows,
-                r#"<div role="row"><div role="gridcell"><slot name="empty">{}</slot></div></div>"#,
-                escape(&labels.empty_heading)
+                r#"<div class="empty-state"><slot name="empty"><strong>{}</strong><p>{}</p></slot></div>"#,
+                escape(&labels.empty_heading), escape(&labels.empty_description)
             )
             .unwrap();
         }
@@ -176,9 +248,23 @@ impl DomGrid {
             std::collections::HashMap::with_capacity(if cache_rows { end - start } else { 0 });
         let mut first_cell = true;
         for (offset, item) in self.items[start..end].iter().enumerate() {
-            let position = start + offset + 2;
+            let position = start + offset + 2 + usize::from(self.ctx.options.enable_filtering);
             match item {
-                Item::Group(key, label, n, closed) => {
+                Item::Group(key, field, label, n, closed) => {
+                    let column = self
+                        .ctx
+                        .columns
+                        .iter()
+                        .find(|c| c.name == *field)
+                        .map(header_label)
+                        .unwrap_or_else(|| field.clone());
+                    let suffix = match (*n, labels.group_rows_suffix.as_str()) {
+                        (1, "rows") => "row",
+                        (1, "lignes") => "ligne",
+                        (1, "Zeilen") => "Zeile",
+                        (1, "filas") => "fila",
+                        (_, s) => s,
+                    };
                     write!(
                         rows,
                         include_str!("../templates/group.fmt"),
@@ -187,6 +273,9 @@ impl DomGrid {
                         action = escape(&grid_group_disclosure_label(*closed, labels)),
                         open = !closed,
                         label = escape(label),
+                        column = escape(&column),
+                        path = disclosure(!closed),
+                        suffix = escape(suffix),
                         count = n
                     )
                     .unwrap();
@@ -212,17 +301,18 @@ impl DomGrid {
                     for (i, c) in self.ctx.columns.iter().enumerate() {
                         let index = i + 1;
                         let column = &names[i];
-                        let mut content = String::new();
+                        let mut controls = String::new();
                         if i == 0 {
                             if self.branch_nodes.contains(r) {
                                 let open = self.expanded(raw);
-                                write!(content,r#"<button type="button" data-action="tree" aria-expanded="{open}" aria-label="{}">{}</button>"#,escape(&grid_tree_toggle_label(open,labels)),if open{"&#8722;"}else{"+"}).unwrap();
+                                write!(controls,r#"<button type="button" class="row-toggle" data-action="tree" aria-expanded="{open}" aria-label="{}"><svg class="toggle-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="{}"></path></svg></button>"#,escape(&grid_tree_toggle_label(open,labels)),disclosure(open)).unwrap();
                             }
                             if self.details {
                                 let open = self.ctx.expanded_rows.get(raw) == Some(&true);
-                                write!(content,r#"<button type="button" data-action="detail" aria-expanded="{open}" aria-label="{}">&#8597;</button>"#,escape(&grid_expand_toggle_label(open,labels))).unwrap();
+                                write!(controls,r#"<button type="button" class="row-toggle" data-action="detail" aria-expanded="{open}" aria-label="{}"><svg class="toggle-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="{}"></path></svg></button>"#,escape(&grid_expand_toggle_label(open,labels)),disclosure(open)).unwrap();
                             }
                         }
+                        let mut content = String::new();
                         let v = self.values[&c.name]
                             .get(*r)
                             .unwrap_or(&serde_json::Value::Null);
@@ -231,14 +321,20 @@ impl DomGrid {
                         } else {
                             escape(&stringify_cell_value(v))
                         };
-                        if self.projected.contains(&c.name) || self.templates.contains(&c.name) {
+                        let projected =
+                            self.projected.contains(&c.name) || self.templates.contains(&c.name);
+                        let editing = self
+                            .editing
+                            .as_ref()
+                            .is_some_and(|(row, col)| row == r && *col == c.name);
+                        if projected {
                             write!(
                                 content,
                                 r#"<slot data-cell="" name="cell-{}-{key}">{value}</slot>"#,
                                 column.replace('%', "%25").replace('-', "%2D")
                             )
                             .unwrap();
-                        } else if self.ctx.options.enable_cell_edit {
+                        } else if editing {
                             write!(
                                 content,
                                 include_str!("../templates/editor.fmt"),
@@ -249,9 +345,11 @@ impl DomGrid {
                         } else {
                             content.push_str(&value);
                         }
+                        let mut invalid = false;
                         if let (Some(registry), Some(checks)) = (&validators, &c.validators) {
                             for (name, arg) in checks {
                                 if !registry.run_validator(name, arg, v, v).unwrap_or(false) {
+                                    invalid = true;
                                     write!(
                                         content,
                                         r#"<span role="alert">{}</span>"#,
@@ -275,7 +373,31 @@ impl DomGrid {
                             column = column,
                             focused = focused,
                             tab = tab,
-                            state = if focused { "cell-focused" } else { "" },
+                            state = format_args!(
+                                "{}{}{}{}{}{}{}",
+                                self.row_state.get(r).copied().unwrap_or(""),
+                                if invalid { " ui-grid-cell-invalid" } else { "" },
+                                if editing {
+                                    " cell-editing"
+                                } else if self.ctx.options.enable_cell_edit && !projected {
+                                    " is-editable"
+                                } else {
+                                    ""
+                                },
+                                if (start + offset) % 2 != 0 {
+                                    " body-cell-odd"
+                                } else {
+                                    ""
+                                },
+                                if selected {
+                                    " ui-grid-row-selected"
+                                } else {
+                                    ""
+                                },
+                                if focused { " cell-focused" } else { "" },
+                                self.pinned_class(i)
+                            ),
+                            controls = controls,
                             content = content
                         )
                         .unwrap();
@@ -303,8 +425,70 @@ impl DomGrid {
         let footer = if self.ctx.page_size == 0 {
             String::new()
         } else {
+            let ctx = &self.ctx;
+            // External data is already sliced. The pager still describes
+            // the logical range in the complete remote result.
+            let (first, last) = if ctx.options.use_external_pagination {
+                let start = ctx
+                    .current_page
+                    .saturating_sub(1)
+                    .saturating_mul(ctx.page_size);
+                (
+                    start,
+                    start
+                        .saturating_add(ctx.page_size)
+                        .min(self.total)
+                        .saturating_sub(1),
+                )
+            } else {
+                (
+                    get_first_row_index_value(
+                        &ctx.options,
+                        ctx.current_page,
+                        self.total,
+                        ctx.page_size,
+                    ),
+                    get_last_row_index_value(
+                        &ctx.options,
+                        ctx.current_page,
+                        self.total,
+                        ctx.page_size,
+                    ),
+                )
+            };
+            let range = if self.total == 0 {
+                "0 of 0".to_string()
+            } else {
+                format!("{}-{} of {}", first + 1, last + 1, self.total)
+            };
+            let mut select = format!(
+                r#"<select class="page-size" data-action="pageSize" aria-label="{}">"#,
+                escape(&labels.pagination_rows)
+            );
+            let mut sizes = vec![10, 25, 50, 100];
+            if !sizes.contains(&ctx.page_size) {
+                sizes.push(ctx.page_size);
+                sizes.sort_unstable();
+            }
+            for size in sizes {
+                let selected = if size == ctx.page_size {
+                    " selected"
+                } else {
+                    ""
+                };
+                write!(
+                    select,
+                    r#"<option value="{size}"{selected}>{size}</option>"#
+                )
+                .unwrap();
+            }
+            select.push_str("</select>");
             format!(
                 include_str!("../templates/pager.fmt"),
+                select = select,
+                range = range,
+                back = ctx.current_page <= 1,
+                forward = ctx.current_page >= self.pages(),
                 previous = escape(&labels.pagination_previous),
                 next = escape(&labels.pagination_next),
                 page = format_args!(
@@ -321,8 +505,9 @@ impl DomGrid {
             target = target.map(|t| t.to_string()).unwrap_or_default(),
             rules = rules,
             spacers = format_args!(".before{{height:{before}px}}.after{{height:{after}px}}"),
-            title = escape(self.ctx.options.title.as_deref().unwrap_or("UI Grid")),
-            count = count.max(1) + 1,
+            title = escape(self.ctx.options.title.as_deref().unwrap_or("Data grid")),
+            count = count + 1 + usize::from(self.ctx.options.enable_filtering),
+            filters = filters,
             width = self.ctx.columns.len().max(1),
             headers = headers,
             rows = rows,

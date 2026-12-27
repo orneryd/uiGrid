@@ -19,7 +19,7 @@ impl DomGrid {
         self.saved = Some(Snapshot {
             collapsed: ctx.collapsed_groups.clone(),
             state: build_grid_saved_state(BuildGridSavedStateContext {
-                column_order: ctx.columns.iter().map(|c| c.name.clone()).collect(),
+                column_order: self.column_order.clone(),
                 active_filters: ctx.active_filters.clone(),
                 sort_state: ctx.sort_state.clone(),
                 group_by_columns: ctx.group_by_columns.clone(),
@@ -74,11 +74,11 @@ impl DomGrid {
             c.pinned_right = side == Some("right");
             c.width = state.column_width_overrides.get(&c.name).cloned();
         }
-        ctx.columns.sort_by_key(|c| {
+        self.column_order.sort_by_key(|name| {
             state
                 .column_order
                 .iter()
-                .position(|name| name == &c.name)
+                .position(|saved| saved == name)
                 .unwrap_or(usize::MAX)
         });
         self.selected = snapshot
@@ -86,6 +86,7 @@ impl DomGrid {
             .iter()
             .filter_map(|id| self.keys.get_index_of(id))
             .collect();
+        self.apply_order();
         Ok(())
     }
 }

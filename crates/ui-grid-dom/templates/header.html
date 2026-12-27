@@ -1,3 +1,3 @@
-<ui-grid-wasm-header role="columnheader" part="header" class="c${props.index}" aria-sort="${props.order}" aria-colindex="${props.index}" data-col="${props.column}" data-key="head-${props.index}">
-  <button data-action="sort" type="button"><slot name="header-${props.column}">${props.label}</slot></button>${props.tools}
+<ui-grid-wasm-header role="columnheader" part="header" draggable="${props.moving}" class="header-cell c${props.index}${props.active}" aria-sort="${props.order}" aria-colindex="${props.index}" data-col="${props.column}" data-key="head-${props.index}">
+  <span class="header-label"><slot name="header-${props.column}">${props.label}</slot></span><span class="header-actions"><button class="header-action" data-action="sort" type="button" aria-label="${props.sort}"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${props.path}"></path></svg></button>${props.tools}</span>
 </ui-grid-wasm-header>

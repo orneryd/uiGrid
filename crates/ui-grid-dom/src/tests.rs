@@ -62,7 +62,7 @@ fn memoized_rows_match_cold_frames_and_reveal_hidden_edits() {
     g.apply("cell", "199", "score", json!(220)).unwrap();
     assert!(g.render(0., 400.).unwrap().is_empty());
     g.apply("sort", "", "score", json!("desc")).unwrap();
-    assert!(g.draw().contains(">220</ui-grid-wasm-cell>"));
+    assert!(g.draw().contains("class=\"cell-content\">220</div>"));
     g.apply("cell", "0", "score", json!(300)).unwrap();
     assert!(g.draw().contains(r#"data-row="0" data-row-index="0""#));
     g.apply("filter", "", "score", json!("300")).unwrap();
@@ -280,4 +280,128 @@ fn compressed_scroll_reaches_the_last_row_without_overshooting() {
     let (end, shift, _) = super::view::scroll_range(total, height, extent);
     assert_eq!(end + height, total);
     assert_eq!(end - shift, extent - height);
+}
+
+#[test]
+fn header_and_filter_rows_track_aria_and_display_order() {
+    let mut g = grid(3);
+    let html = g.draw();
+    assert!(html.contains(r#"aria-rowcount="5""#));
+    assert!(html.contains(r#"class="line filter-grid" role="row" aria-rowindex="2""#));
+    assert!(html.contains(r#"aria-rowindex="3""#));
+    assert!(html.contains("body-cell-odd"));
+    g.apply("group", "", "score", Value::Null).unwrap();
+    g.apply("grouping", "", "", json!(false)).unwrap();
+    g.apply("filtering", "", "", json!(false)).unwrap();
+    let html = g.draw();
+    assert!(html.contains(r#"aria-rowcount="4""#));
+    assert!(!html.contains("<ui-grid-wasm-filter"));
+    assert!(!html.contains(r#"data-action="group""#));
+    assert!(g.apply("group", "", "score", Value::Null).is_err());
+    assert!(g.ctx.group_by_columns.is_empty());
+}
+
+#[test]
+fn selection_follows_the_current_page_but_survives_virtual_eviction() {
+    let mut g = grid(100);
+    g.apply("select", "1", "", json!(true)).unwrap();
+    g.scroll = 2500;
+    g.draw();
+    assert!(g.selected.contains(&1));
+    g.apply("pageSize", "", "", json!(4)).unwrap();
+    g.refresh();
+    assert!(g.selected.contains(&1));
+    g.apply("page", "", "", json!(2)).unwrap();
+    g.refresh();
+    assert!(g.selected.is_empty());
+    g.apply("select", "5", "", json!(true)).unwrap();
+    g.apply("filter", "", "score", json!("99")).unwrap();
+    g.refresh();
+    assert!(g.selected.is_empty());
+}
+
+#[test]
+fn editing_is_local_and_cancel_or_unchanged_commit_releases_the_editor() {
+    let mut g = grid(6);
+    assert!(g.apply("beginEdit", "1", "score", Value::Null).is_err());
+    g.apply("editable", "", "", json!(true)).unwrap();
+    assert!(!g.draw().contains("<input class=\"cell-editor\""));
+    for end in ["cancelEdit", "edit"] {
+        g.apply("beginEdit", "1", "score", Value::Null).unwrap();
+        assert_eq!(g.draw().matches("<input class=\"cell-editor\"").count(), 1);
+        g.apply(end, "1", "score", json!("1")).unwrap();
+        assert!(!g.draw().contains("<input class=\"cell-editor\""));
+    }
+}
+
+#[test]
+fn range_uses_display_order_and_bulk_selection_stays_on_page() {
+    let mut g = grid(8);
+    g.apply("sort", "", "score", json!("desc")).unwrap();
+    g.apply("pageSize", "", "", json!(4)).unwrap();
+    g.apply("select", "5", "", json!(true)).unwrap();
+    g.apply("selectRange", "7", "score", Value::Null).unwrap();
+    assert_eq!(g.selected, [5, 6, 7].into());
+    g.apply("selectAll", "", "", json!(true)).unwrap();
+    assert_eq!(g.selected, [4, 5, 6, 7].into());
+    assert!(g.apply("selectAll", "", "", Value::Null).is_err());
+    assert_eq!(g.selected.len(), 4);
+    g.apply("selectAll", "", "", json!(false)).unwrap();
+    assert!(g.selected.is_empty());
+}
+
+#[test]
+fn header_controls_and_row_states_follow_scalar_bindings() {
+    let mut g = grid(3);
+    g.apply("column", "", "team", json!("Team")).unwrap();
+    assert!(g.apply("drop", "", "team", json!("score")).is_err());
+    g.apply("moving", "", "", json!(true)).unwrap();
+    g.apply("pinning", "", "", json!(true)).unwrap();
+    g.apply("drop", "", "team", json!("score")).unwrap();
+    assert_eq!(g.ctx.columns[0].name, "team");
+    assert!(g.draw().contains("pin-menu-action"));
+    g.apply("pin", "", "score", json!("left")).unwrap();
+    let frame = g.draw();
+    assert!(frame.contains("is-pinned-left-last"));
+    assert!(frame.contains("data-action=\"unpin\""));
+    g.apply("editable", "", "", json!(true)).unwrap();
+    g.apply("edit", "1", "team", json!("West")).unwrap();
+    assert_eq!(g.draw().matches("ui-grid-row-dirty").count(), 2);
+    for state in ["saving", "error", "clean"] {
+        g.apply("rowState", "1", "", json!(state)).unwrap();
+        let html = g.draw();
+        assert_eq!(
+            html.matches(&format!("ui-grid-row-{state}")).count(),
+            if state == "clean" { 0 } else { 2 }
+        );
+        assert!(!html.contains("ui-grid-row-dirty"));
+    }
+}
+
+#[test]
+fn unpin_restores_drag_order_even_after_a_view_restore() {
+    let mut g = grid(1);
+    for field in ["name", "team"] {
+        g.apply("column", "", field, json!(field)).unwrap();
+    }
+    g.apply("move", "", "score", json!(1)).unwrap();
+    g.apply("pin", "", "score", json!("right")).unwrap();
+    assert_eq!(g.ctx.columns[2].name, "score");
+    g.apply("save", "", "", Value::Null).unwrap();
+    g.apply("move", "", "name", json!(1)).unwrap();
+    g.apply("restore", "", "", Value::Null).unwrap();
+    g.apply("pin", "", "score", json!("none")).unwrap();
+    assert_eq!(g.ctx.columns[1].name, "score");
+}
+
+#[test]
+fn external_page_labels_use_logical_offsets_without_reslicing() {
+    let mut g = grid(6);
+    g.apply("pageSize", "", "", json!(10)).unwrap();
+    g.apply("externalTotal", "", "", json!(86)).unwrap();
+    g.apply("page", "", "", json!(7)).unwrap();
+    assert!(g.draw().contains("61-70 of 86"));
+    assert_eq!(indices(&mut g).len(), 6);
+    g.apply("page", "", "", json!(9)).unwrap();
+    assert!(g.draw().contains("81-86 of 86"));
 }

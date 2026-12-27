@@ -45,3 +45,12 @@ The component methods in `src/components.rs` use the same four scalar arguments 
 ## Interaction tests
 
 After updating the vendor files and manifest in the JavaScript repository, follow the browser setup in `projects/ui-grid-vanilla-wasm/README.md` and run `npm run test:vanilla-wasm` from that repository’s root. The suite exercises Chrome, Firefox and WebKit. It sends browser coordinates and measured widths to the header API, checks cancellation and keyboard resizing, and navigates to the final cell in one million rows. The physical scroll range is capped at 16 million CSS pixels so that Firefox can represent the spacer. Only the spacers are compressed.
+
+## Interaction contract
+
+The browser package supplies the shared UI Grid theme. Rust emits the header, filter strip, body, pager, control icons, state classes and dynamic geometry. Browser-owned templates project through slots. Rust never receives a DOM object or callback.
+
+- Enable the header controls with the boolean actions `moving` and `pinning`. For `drop`, send the source column as the field and the target column as the value. Pinning preserves the user’s drag order for unpin and view restore.
+- Send `beginEdit` or `cancelEdit` to the editor with a row ID, field and null. Only the active cell receives an input. Commit with `edit` and the edited string. The row becomes dirty when a value changes. Report persistence with the row action `rowState` and one of `dirty`, `saving`, `error` or `clean`.
+- The row action `selectRange` takes the destination key and null. It uses the visible order starting at the selection anchor. `selectAll` takes a boolean and applies to the current page, including rows outside the mounted window.
+- Use `npm run test:parity` in the companion JS checkout after building both browser packages to compare visible values, layout, styling and interactions.

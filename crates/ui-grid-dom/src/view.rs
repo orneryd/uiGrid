@@ -123,6 +123,17 @@ impl DomGrid {
         if !self.structured() {
             self.page_positions.clear();
             self.flat_view();
+            // Vanilla reconciles selection with the filtered page, before windowing.
+            if !self.selected.is_empty() && self.items.len() != self.keys.len() {
+                self.selected = self
+                    .items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Item::Row(i) if self.selected.contains(i) => Some(*i),
+                        _ => None,
+                    })
+                    .collect();
+            }
             return;
         }
         let mut rows = (0..self.keys.len())
@@ -158,6 +169,14 @@ impl DomGrid {
             self.total,
             self.ctx.page_size,
         );
+        if !self.selected.is_empty() {
+            self.selected = result
+                .visible_rows
+                .iter()
+                .map(|row| row.index)
+                .filter(|i| self.selected.contains(i))
+                .collect();
+        }
         self.page_positions.resize(self.keys.len(), 0);
         for (position, row) in result.visible_rows.iter().enumerate() {
             self.page_positions[row.index] = position;
@@ -167,7 +186,7 @@ impl DomGrid {
             .into_iter()
             .map(|item| match item {
                 DisplayItem::Row(item) => Item::Row(item.row.index),
-                DisplayItem::Group(g) => Item::Group(g.id, g.label, g.count, g.collapsed),
+                DisplayItem::Group(g) => Item::Group(g.id, g.field, g.label, g.count, g.collapsed),
                 DisplayItem::Expandable(e) => Item::Detail(e.row.index),
             })
             .collect();

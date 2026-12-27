@@ -1,5 +1,8 @@
-<ui-grid-wasm-pager part="pagination" role="navigation">
-<button type="button" data-action="previous">${props.previous}</button>
+<ui-grid-wasm-pager class="pagination-bar" part="pagination" role="navigation">
+<p>${props.range}</p>
+<div class="pagination-controls">
+<button class="pagination-button" type="button" data-action="previous" aria-label="${props.previous}" aria-disabled="${props.back}"><svg class="pagination-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"></path></svg></button>
 <output>${props.page}</output>
-<button type="button" data-action="next">${props.next}</button>
-</ui-grid-wasm-pager>
+<button class="pagination-button" type="button" data-action="next" aria-label="${props.next}" aria-disabled="${props.forward}"><svg class="pagination-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59 16.59 10 18l6-6-6-6-1.41 1.41L13.17 12z"></path></svg></button>
+<label class="pagination-size">${props.select}</label>
+</div></ui-grid-wasm-pager>

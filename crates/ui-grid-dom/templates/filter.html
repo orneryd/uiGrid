@@ -1,1 +1,1 @@
-<ui-grid-wasm-filter><slot name="filter-${props.column}"><input type="search" data-action="filter" aria-label="${props.label}" value="${props.term}"></slot></ui-grid-wasm-filter>
+<ui-grid-wasm-filter class="filter-cell c${props.index}${props.pin}" role="gridcell" aria-colindex="${props.index}" data-col="${props.column}"><slot name="filter-${props.column}"><input data-action="filter" placeholder="${props.placeholder}" aria-label="${props.label}" value="${props.term}"></slot></ui-grid-wasm-filter>
