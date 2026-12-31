@@ -4,7 +4,7 @@ This browser target owns one retained grid per `DomGrid`. It builds independentl
 
 ## Build and verify
 
-From the workspace root use Rust 1.95.0 with the wasm32-unknown-unknown target, wasm-pack 0.14.0, Binaryen 117 and Node 26. Set `WASM_OPT` if wasm-opt is outside PATH.
+From the workspace root use Rust 1.101.0 with the wasm32-unknown-unknown target, wasm-pack 0.14.0, Binaryen 117 and Node 26. Set `WASM_OPT` if wasm-opt is outside PATH.
 
 ```sh
 npm ci --prefix crates/ui-grid-dom/templates

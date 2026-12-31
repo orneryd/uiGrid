@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Upgrade the egui adapter to egui, egui_extras, and eframe 0.38 and preserve its default fonts, date editing, column auto-fit, and synchronized scrolling. Applications using the adapter must use the matching egui 0.38 API.
+- Refresh Rust and JavaScript dependencies and development toolchains. Angular requires TypeScript 6.0, and Vite requires Sass 1.x in the vanilla package.
+
 ## v1.0.8 — 2026-07-01
 
 ### Changed

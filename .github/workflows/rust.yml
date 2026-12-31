@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.95.0
+        uses: dtolnay/rust-toolchain@1.101.0
         with:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
@@ -40,7 +40,7 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**/Cargo.toml') }}
       - uses: actions/setup-node@v6
         with:
-          node-version: 26.4.0
+          node-version: 26.15.1
           cache: npm
           cache-dependency-path: crates/ui-grid-dom/templates/package-lock.json
       - name: Verify compiled grid templates

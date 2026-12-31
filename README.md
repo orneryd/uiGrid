@@ -408,7 +408,7 @@ cmake --build target/ui-grid-lvgl -j4
 | Node       | 22.20   |
 | npm        | 11.11   |
 | Rust       | 1.95+   |
-| egui       | 0.34    |
+| egui       | 0.38    |
 
 ---
 

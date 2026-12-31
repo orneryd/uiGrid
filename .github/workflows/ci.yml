@@ -30,11 +30,11 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: 26.4.0
+          node-version: 26.15.1
           cache: npm
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.95.0
+        uses: dtolnay/rust-toolchain@1.101.0
         with:
           targets: wasm32-unknown-unknown
 
@@ -59,7 +59,7 @@ jobs:
         run: npm run test:react
 
       - name: Publish coverage to Coveralls
-        uses: coverallsapp/github-action@v2.3.7
+        uses: coverallsapp/github-action@v2.3.8
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           file: coverage/uiGrid/lcov.info
