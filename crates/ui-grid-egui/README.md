@@ -4,12 +4,15 @@ Native [egui](https://github.com/emilk/egui) widget adapter for the [`ui-grid`](
 
 ## Install
 
+The egui 0.38 update is available from the repository; use the next published release when it is available.
+
 ```toml
 [dependencies]
-ui-grid-egui = "0.1"
-ui-grid-core = "0.1"
-egui = "0.34"
-egui_extras = { version = "0.34", features = ["datepicker"] }
+ui-grid-egui = { git = "https://github.com/orneryd/uiGrid", branch = "main" }
+ui-grid-core = { git = "https://github.com/orneryd/uiGrid", branch = "main" }
+egui = { version = "0.38", features = ["default_fonts"] }
+egui_extras = { version = "0.38", features = ["datepicker"] }
+jiff = "1.1"
 ```
 
 ## Minimal usage

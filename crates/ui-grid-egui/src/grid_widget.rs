@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use egui::{Color32, Key, Pos2, Response, Ui, Vec2, WidgetInfo, WidgetType};
+use egui::{Color32, Key, Pos2, Response, Role, Ui, Vec2, WidgetInfo};
 use egui_extras::{Column, TableBuilder};
 use serde_json::Value;
 use ui_grid_core::{
@@ -81,175 +81,6 @@ fn paint_triangle(painter: &egui::Painter, center: Pos2, half: f32, dir: TriDir,
         color,
         egui::Stroke::NONE,
     ));
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-    use ui_grid_core::models::{
-        GridColumnDef, GridColumnType, GridOptions, GridRow, GridSavedState,
-    };
-
-    use super::EguiGrid;
-    use ui_grid_core::pinning::PinDirection;
-
-    fn test_columns() -> Vec<GridColumnDef> {
-        vec![
-            GridColumnDef {
-                name: "owner".to_string(),
-                display_name: Some("Owner".to_string()),
-                field: Some("owner".to_string()),
-                r#type: GridColumnType::String,
-                ..GridColumnDef::default()
-            },
-            GridColumnDef {
-                name: "status".to_string(),
-                display_name: Some("Status".to_string()),
-                field: Some("status".to_string()),
-                r#type: GridColumnType::String,
-                ..GridColumnDef::default()
-            },
-        ]
-    }
-
-    fn test_options() -> GridOptions {
-        GridOptions {
-            id: "desk-grid/spec".to_string(),
-            column_defs: test_columns(),
-            data: vec![json!({"id": "row-1", "owner": "Alicia", "status": "Activo"})],
-            enable_pinning: true,
-            enable_column_moving: true,
-            ..GridOptions::default()
-        }
-    }
-
-    fn test_row() -> GridRow {
-        GridRow::new(
-            "row-1".to_string(),
-            json!({"id": "row-1", "owner": "Alicia", "status": "Activo"}),
-            0,
-            44,
-        )
-    }
-
-    #[test]
-    fn egui_grid_exports_visible_rows_without_io() {
-        let options = test_options();
-        let columns = test_columns();
-        let mut grid = EguiGrid::new();
-        grid.cached_result.visible_rows = vec![test_row()];
-
-        let payload = grid.export_csv(&options, &columns);
-        assert_eq!(payload.filename, "desk-grid_spec.csv");
-        assert!(payload.contents.contains("Owner,Status"));
-        assert!(payload.contents.contains("Alicia,Activo"));
-
-        let custom = grid.export_with(&options, &columns, |context| {
-            context
-                .rows
-                .iter()
-                .map(|row| row.id.clone())
-                .collect::<Vec<_>>()
-                .join("|")
-        });
-        assert_eq!(custom, "row-1");
-    }
-
-    #[test]
-    fn egui_grid_save_and_restore_state_are_storage_agnostic() {
-        let mut grid = EguiGrid::new();
-        grid.column_order = vec!["status".to_string(), "owner".to_string()];
-        grid.active_filters
-            .insert("owner".to_string(), "Ali*".to_string());
-        grid.group_by_columns = vec!["status".to_string()];
-        grid.current_page = 3;
-        grid.page_size = 25;
-        grid.expanded_rows.insert("row-1".to_string(), true);
-        grid.expanded_tree_rows.insert("tree-1".to_string(), true);
-        grid.pinned_columns
-            .insert("owner".to_string(), "left".to_string());
-        grid.cached_result.total_items = 80;
-
-        let saved = grid.save_state();
-        let json = grid.serialize_state().expect("serialize state");
-        let custom = grid.serialize_state_with(|state| state.column_order.join("|"));
-        assert_eq!(custom, "status|owner");
-
-        let mut restored = EguiGrid::new();
-        restored.restore_state(&saved);
-        assert_eq!(restored.column_order(), ["status", "owner"]);
-        assert_eq!(restored.group_by_columns(), ["status"]);
-        assert_eq!(
-            restored.pinned_columns().get("owner"),
-            Some(&"left".to_string())
-        );
-
-        let mut restored_from_json = EguiGrid::new();
-        restored_from_json
-            .deserialize_state(&json)
-            .expect("restore json state");
-        assert_eq!(restored_from_json.column_order(), ["status", "owner"]);
-        assert_eq!(
-            restored_from_json.pinned_columns().get("owner"),
-            Some(&"left".to_string())
-        );
-
-        let mut restored_custom = EguiGrid::new();
-        restored_custom
-            .deserialize_state_with("status|owner", |value| {
-                Ok::<GridSavedState, &'static str>(GridSavedState {
-                    column_order: value.split('|').map(str::to_string).collect(),
-                    ..GridSavedState::default()
-                })
-            })
-            .expect("restore custom state");
-        assert_eq!(restored_custom.column_order(), ["status", "owner"]);
-    }
-
-    #[test]
-    fn egui_grid_supports_programmatic_pinning_and_reorder() {
-        let mut grid = EguiGrid::new();
-        grid.column_order = vec!["owner".to_string(), "status".to_string()];
-
-        grid.pin_column("owner", PinDirection::Left);
-        assert_eq!(
-            grid.pinned_columns().get("owner"),
-            Some(&"left".to_string())
-        );
-
-        grid.move_column_before("status", "owner");
-        assert_eq!(grid.column_order(), ["status", "owner"]);
-    }
-
-    #[test]
-    fn egui_grid_restore_normalizes_unsafe_state() {
-        let mut grid = EguiGrid::new();
-        grid.restore_state(&GridSavedState {
-            column_order: vec!["owner".to_string(), "__proto__".to_string()],
-            filters: std::collections::BTreeMap::from([
-                ("owner".to_string(), "Ali*".to_string()),
-                ("constructor".to_string(), "bad".to_string()),
-            ]),
-            sort: None,
-            grouping: vec!["status".to_string(), "prototype".to_string()],
-            pagination: None,
-            expandable: Default::default(),
-            tree_view: Default::default(),
-            pinning: std::collections::BTreeMap::from([
-                ("owner".to_string(), "left".to_string()),
-                ("prototype".to_string(), "right".to_string()),
-            ]),
-            column_width_overrides: Default::default(),
-        });
-
-        assert_eq!(grid.column_order(), ["owner"]);
-        assert_eq!(grid.group_by_columns(), ["status"]);
-        assert_eq!(
-            grid.pinned_columns().get("owner"),
-            Some(&"left".to_string())
-        );
-        assert!(!grid.pinned_columns().contains_key("prototype"));
-    }
 }
 
 fn paint_hamburger(painter: &egui::Painter, center: Pos2, half: f32, color: Color32) {
@@ -397,7 +228,7 @@ fn icon_button_labeled(
     active: bool,
 ) -> Response {
     let response = icon_button(ui, icon, theme, color, active);
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
     response.on_hover_text(label)
 }
 
@@ -1545,7 +1376,7 @@ impl EguiGrid {
             .corner_radius(theme.radius)
             .show(ui, |ui| {
                 if options.enable_pagination {
-                    egui::Panel::bottom(ui.id().with("grid_pagination"))
+                    egui::Panel::bottom(ui.scope_id().with("grid_pagination"))
                         .exact_size(36.0)
                         .show(ui, |ui| {
                             self.draw_pagination(ui, options, total_items, theme);
@@ -2133,16 +1964,11 @@ impl EguiGrid {
 
         // Double-click on the resize handle auto-fits the column to
         // its widest cell + header label (mirrors the TS contract).
-        // egui_extras 0.34's built-in dblclick detection in
-        // `TableBuilder::header()` checks `ui.id().with("resize_column")`
-        // but the actual interact id used to register the resize handle
-        // response is `state_id.with("resize_column")` (where state_id =
-        // ui.id().with(id_salt)). The IDs don't match, so the built-in
-        // path never fires. Re-read the resize-handle response under
-        // the *correct* id and route to our existing `auto_fit_column`.
+        // Read the table resize response and route it to the grid's
+        // auto-fit logic, which measures both the header and cell contents.
         let table_state_id = match id_salt {
-            Some(salt) => ui.id().with(egui::Id::new(salt)),
-            None => ui.id().with(egui::Id::new("__table_state")),
+            Some(salt) => ui.scope_id().with(egui::IdSalt::new(salt)),
+            None => ui.scope_id().with(egui::IdSalt::new("__table_state")),
         };
         let mut auto_fit_index: Option<usize> = None;
         for (i, _) in columns.iter().enumerate() {
@@ -2437,7 +2263,7 @@ impl EguiGrid {
         }
 
         if vscroll {
-            Some(body_output.state.offset.y)
+            Some(body_output.state.clamped_offset().y)
         } else {
             None
         }
@@ -2576,7 +2402,7 @@ impl EguiGrid {
                     header_row_rect.max.y,
                 ),
             );
-            let drag_id = ui.id().with(("header_drag", &column.name));
+            let drag_id = ui.scope_id().with(("header_drag", &column.name));
             let dnd_response = ui
                 .scope_builder(egui::UiBuilder::new().max_rect(drag_rect), |ui| {
                     ui.dnd_drag_source(drag_id, column.name.clone(), |ui| {
@@ -2817,9 +2643,8 @@ impl EguiGrid {
                     .inner
                 })
                 .inner;
-            label_response.widget_info(|| {
-                WidgetInfo::labeled(WidgetType::Label, ui.is_enabled(), &label_text)
-            });
+            label_response
+                .widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), &label_text));
 
             HeaderRowLayout {
                 label_id: label_response.id,
@@ -2966,7 +2791,7 @@ impl EguiGrid {
                 enabled: select_all_enabled,
                 is_header: true,
             };
-            let response_id = ui.id().with("selection_row_header_select_all");
+            let response_id = ui.scope_id().with("selection_row_header_select_all");
             let toggled = ui
                 .scope_builder(egui::UiBuilder::new().max_rect(header_rect), |ui| {
                     ui.with_layout(
@@ -3069,7 +2894,7 @@ impl EguiGrid {
                     <Response as Clone>::clone(&text_edit.response).labelled_by(labelled_by);
                 response.widget_info(|| {
                     WidgetInfo::labeled(
-                        WidgetType::TextEdit,
+                        Role::TextInput,
                         ui.is_enabled(),
                         &options.labels.filter_column,
                     )
@@ -3269,7 +3094,7 @@ impl EguiGrid {
             let tri_response = icon_button(ui, &expand_icon, theme, theme.cell_color, false);
             tri_response.widget_info(|| {
                 WidgetInfo::labeled(
-                    WidgetType::Button,
+                    Role::Button,
                     ui.is_enabled(),
                     grid_group_disclosure_label(group.collapsed, &options.labels),
                 )
@@ -3457,7 +3282,7 @@ impl EguiGrid {
         if !is_editing {
             let response = ui.interact(
                 rect,
-                ui.id().with(("row_cell", row_index, col_index)),
+                ui.scope_id().with(("row_cell", row_index, col_index)),
                 // Drag-sense enables drag-paint multi-row selection.
                 egui::Sense::click_and_drag(),
             );
@@ -3540,7 +3365,7 @@ impl EguiGrid {
                     grid_expand_toggle_label_for_row(&row_item.row, &options.labels)
                 };
                 response.widget_info(|| {
-                    WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), toggle_label.clone())
+                    WidgetInfo::labeled(Role::Button, ui.is_enabled(), toggle_label.clone())
                 });
             }
 
@@ -3723,13 +3548,13 @@ impl EguiGrid {
                 }
                 ui_grid_core::models::GridColumnType::Date => {
                     // Parse the current `YYYY-MM-DD` string into a jiff
-                    // civil date (egui_extras 0.34's DatePickerButton
+                    // civil date (egui_extras' DatePickerButton
                     // works with `jiff::civil::Date`); fall back to
                     // today's date when parsing fails so the picker
                     // still opens with a sane initial value.
                     let mut date =
                         jiff::civil::Date::strptime("%Y-%m-%d", session.editing_value.trim())
-                            .unwrap_or_else(|_| jiff::Zoned::now().date());
+                            .unwrap_or_else(|_| jiff::ZonedDateTime::now().date());
                     let picker = egui_extras::DatePickerButton::new(&mut date)
                         .id_salt("ui_grid_egui_cell_editor_date")
                         .show_icon(true);
@@ -3963,7 +3788,7 @@ impl EguiGrid {
                     egui::Label::new(egui::RichText::new(text).color(color))
                         .sense(egui::Sense::click()),
                 );
-                response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, label));
+                response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
                 response.on_hover_text(label)
             };
 
@@ -4004,9 +3829,8 @@ impl EguiGrid {
             }
 
             let page_response = ui.label(egui::RichText::new(&page_label).color(theme.cell_color));
-            page_response.widget_info(|| {
-                WidgetInfo::labeled(WidgetType::Label, ui.is_enabled(), &page_label)
-            });
+            page_response
+                .widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), &page_label));
 
             if btn(
                 ui,
@@ -4057,7 +3881,7 @@ impl EguiGrid {
             } else {
                 options.pagination_page_sizes.clone()
             };
-            let page_size_response = egui::ComboBox::from_id_salt(ui.id().with("page_size"))
+            let page_size_response = egui::ComboBox::from_id_salt(ui.scope_id().with("page_size"))
                 .selected_text(
                     egui::RichText::new(self.page_size.to_string()).color(theme.cell_color),
                 )
@@ -4077,9 +3901,201 @@ impl EguiGrid {
             ui.separator();
             let range_response =
                 ui.label(egui::RichText::new(&range_label).color(theme.muted_color));
-            range_response.widget_info(|| {
-                WidgetInfo::labeled(WidgetType::Label, ui.is_enabled(), &range_label)
-            });
+            range_response
+                .widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), &range_label));
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use ui_grid_core::models::{
+        GridColumnDef, GridColumnType, GridOptions, GridRow, GridSavedState,
+    };
+
+    use super::EguiGrid;
+    use ui_grid_core::pinning::PinDirection;
+
+    fn test_columns() -> Vec<GridColumnDef> {
+        vec![
+            GridColumnDef {
+                name: "owner".to_string(),
+                display_name: Some("Owner".to_string()),
+                field: Some("owner".to_string()),
+                r#type: GridColumnType::String,
+                ..GridColumnDef::default()
+            },
+            GridColumnDef {
+                name: "status".to_string(),
+                display_name: Some("Status".to_string()),
+                field: Some("status".to_string()),
+                r#type: GridColumnType::String,
+                ..GridColumnDef::default()
+            },
+        ]
+    }
+
+    fn test_options() -> GridOptions {
+        GridOptions {
+            id: "desk-grid/spec".to_string(),
+            column_defs: test_columns(),
+            data: vec![json!({"id": "row-1", "owner": "Alicia", "status": "Activo"})],
+            enable_pinning: true,
+            enable_column_moving: true,
+            ..GridOptions::default()
+        }
+    }
+
+    fn test_row() -> GridRow {
+        GridRow::new(
+            "row-1".to_string(),
+            json!({"id": "row-1", "owner": "Alicia", "status": "Activo"}),
+            0,
+            44,
+        )
+    }
+
+    #[test]
+    fn egui_grid_renders_with_default_fonts() {
+        let context = egui::Context::default();
+        let mut options = test_options();
+        options.enable_filtering = true;
+        options.enable_column_resizing = true;
+        let columns = test_columns();
+        let mut grid = EguiGrid::new();
+        let mut extensions = [];
+        let theme = crate::grid_theme::GridTheme::default_light();
+
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            grid.show(ui, &mut options, &columns, &mut extensions, &theme);
+        });
+
+        output.textures_delta.clear();
+        assert!(
+            !output.shapes.is_empty(),
+            "the grid should paint its contents"
+        );
+        assert_eq!(grid.cached_result.visible_rows.len(), 1);
+        assert_eq!(grid.cached_result.visible_rows[0].id, "row-1");
+    }
+
+    #[test]
+    fn egui_grid_exports_visible_rows_without_io() {
+        let options = test_options();
+        let columns = test_columns();
+        let mut grid = EguiGrid::new();
+        grid.cached_result.visible_rows = vec![test_row()];
+
+        let payload = grid.export_csv(&options, &columns);
+        assert_eq!(payload.filename, "desk-grid_spec.csv");
+        assert!(payload.contents.contains("Owner,Status"));
+        assert!(payload.contents.contains("Alicia,Activo"));
+
+        let custom = grid.export_with(&options, &columns, |context| {
+            context
+                .rows
+                .iter()
+                .map(|row| row.id.clone())
+                .collect::<Vec<_>>()
+                .join("|")
+        });
+        assert_eq!(custom, "row-1");
+    }
+
+    #[test]
+    fn egui_grid_save_and_restore_state_are_storage_agnostic() {
+        let mut grid = EguiGrid::new();
+        grid.column_order = vec!["status".to_string(), "owner".to_string()];
+        grid.active_filters
+            .insert("owner".to_string(), "Ali*".to_string());
+        grid.group_by_columns = vec!["status".to_string()];
+        grid.current_page = 3;
+        grid.page_size = 25;
+        grid.expanded_rows.insert("row-1".to_string(), true);
+        grid.expanded_tree_rows.insert("tree-1".to_string(), true);
+        grid.pinned_columns
+            .insert("owner".to_string(), "left".to_string());
+        grid.cached_result.total_items = 80;
+
+        let saved = grid.save_state();
+        let json = grid.serialize_state().expect("serialize state");
+        let custom = grid.serialize_state_with(|state| state.column_order.join("|"));
+        assert_eq!(custom, "status|owner");
+
+        let mut restored = EguiGrid::new();
+        restored.restore_state(&saved);
+        assert_eq!(restored.column_order(), ["status", "owner"]);
+        assert_eq!(restored.group_by_columns(), ["status"]);
+        assert_eq!(
+            restored.pinned_columns().get("owner"),
+            Some(&"left".to_string())
+        );
+
+        let mut restored_from_json = EguiGrid::new();
+        restored_from_json
+            .deserialize_state(&json)
+            .expect("restore json state");
+        assert_eq!(restored_from_json.column_order(), ["status", "owner"]);
+        assert_eq!(
+            restored_from_json.pinned_columns().get("owner"),
+            Some(&"left".to_string())
+        );
+
+        let mut restored_custom = EguiGrid::new();
+        restored_custom
+            .deserialize_state_with("status|owner", |value| {
+                Ok::<GridSavedState, &'static str>(GridSavedState {
+                    column_order: value.split('|').map(str::to_string).collect(),
+                    ..GridSavedState::default()
+                })
+            })
+            .expect("restore custom state");
+        assert_eq!(restored_custom.column_order(), ["status", "owner"]);
+    }
+
+    #[test]
+    fn egui_grid_supports_programmatic_pinning_and_reorder() {
+        let mut grid = EguiGrid::new();
+        grid.column_order = vec!["owner".to_string(), "status".to_string()];
+
+        grid.pin_column("owner", PinDirection::Left);
+        assert_eq!(
+            grid.pinned_columns().get("owner"),
+            Some(&"left".to_string())
+        );
+
+        grid.move_column_before("status", "owner");
+        assert_eq!(grid.column_order(), ["status", "owner"]);
+    }
+
+    #[test]
+    fn egui_grid_restore_normalizes_unsafe_state() {
+        let mut grid = EguiGrid::new();
+        grid.restore_state(&GridSavedState {
+            column_order: vec!["owner".to_string(), "__proto__".to_string()],
+            filters: std::collections::BTreeMap::from([
+                ("owner".to_string(), "Ali*".to_string()),
+                ("constructor".to_string(), "bad".to_string()),
+            ]),
+            sort: None,
+            grouping: vec!["status".to_string(), "prototype".to_string()],
+            pagination: None,
+            expandable: Default::default(),
+            tree_view: Default::default(),
+            pinning: std::collections::BTreeMap::from([
+                ("owner".to_string(), "left".to_string()),
+                ("prototype".to_string(), "right".to_string()),
+            ]),
+            column_width_overrides: Default::default(),
+        });
+
+        assert_eq!(grid.column_order(), ["owner"]);
+        assert_eq!(grid.group_by_columns(), ["status"]);
+        assert_eq!(
+            grid.pinned_columns().get("owner"),
+            Some(&"left".to_string())
+        );
+        assert!(!grid.pinned_columns().contains_key("prototype"));
     }
 }
